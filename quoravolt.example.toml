@@ -18,12 +18,17 @@ allow_domains = ["api.stripe.com", "*.example.com"]
 [files]
 secret = ["*.keystore"]
 
+[limits]
+# Pause and ask when one session goes faster than this. 0 turns it off.
+calls_per_minute = 50
+
 # The first matching tool rule wins. Limits use the units your tool uses.
 [[tool]]
 match = "*refund*"
 amount_field = "amount"
 ask_above = 200
 block_above = 5000
+hourly_limit = 1000  # All matching refunds together, over any 60 minutes.
 
 [[tool]]
 match = "mcp__github__create_issue"

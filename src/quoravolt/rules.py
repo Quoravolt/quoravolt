@@ -47,6 +47,9 @@ RULES: dict[str, tuple[str, str]] = {
     "tool.unknown": (ASK, "This tool may change something and has no rule yet"),
     "tool.rule": (ASK, "Matched one of your tool rules"),
     "tool.amount": (ASK, "The amount is above your limit, or could not be read"),
+    "limit.calls": (ASK, "Too many actions in one minute. This may be a runaway loop"),
+    "limit.amount": (ASK, "The total for the last hour would go over your limit"),
+    "limit.paused": (BLOCK, "Paused by a limit until the waiting request is approved"),
     "guard.tamper": (BLOCK, "Would change Quoravolt's own files or the hooks that run it"),
     "guard.error": (BLOCK, "Quoravolt hit an internal error, so the action was stopped"),
 }
@@ -72,6 +75,7 @@ class ToolRule:
     amount_field: str | None = None
     ask_above: float | None = None
     block_above: float | None = None
+    hourly_limit: float | None = None
 
 
 @dataclass(frozen=True)
@@ -82,10 +86,11 @@ class Rules:
     disposable: frozenset[str] = frozenset(DISPOSABLE)
     allow_domains: tuple[str, ...] = ALLOWED_DOMAINS
     secret_files: tuple[str, ...] = ()
+    calls_per_minute: float | None = 50
 
     def outcome(self, rule: str) -> str:
         default = RULES[rule][0]
-        if rule.startswith("guard."):
+        if rule.startswith("guard.") or rule == "limit.paused":
             return default
         return self.outcomes.get(rule, self.outcomes.get(rule.split(".")[0] + ".*", default))
 
@@ -134,7 +139,7 @@ def parse_rules(text: str) -> Rules:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise RulesError(f"Not valid TOML: {error}") from None
-    if extra := set(data) - {"outcomes", "sql", "shell", "web", "files", "tool"}:
+    if extra := set(data) - {"outcomes", "sql", "shell", "web", "files", "limits", "tool"}:
         raise RulesError(f"Unknown section: {', '.join(sorted(extra))}")
 
     outcomes = data.get("outcomes", {})
@@ -144,8 +149,8 @@ def parse_rules(text: str) -> Rules:
     for rule, value in outcomes.items():
         if rule not in RULES and rule not in groups:
             raise RulesError(f'Unknown rule "{rule}". Names contain a dot, so keep them in quotes')
-        if rule.startswith("guard."):
-            raise RulesError("guard rules cannot be changed")
+        if rule.startswith("guard.") or rule == "limit.paused":
+            raise RulesError(f"{rule} cannot be changed")
         _outcome(value, rule)
 
     tools = []
@@ -153,15 +158,15 @@ def parse_rules(text: str) -> Rules:
     if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
         raise RulesError("Write tool rules as [[tool]]")
     for entry in entries:
-        if extra := set(entry) - {"match", "outcome", "amount_field", "ask_above", "block_above"}:
+        if extra := set(entry) - {"match", "outcome", "amount_field", "ask_above", "block_above", "hourly_limit"}:
             raise RulesError(f"Unknown setting in [[tool]]: {', '.join(sorted(extra))}")
         if not isinstance(entry.get("match"), str) or not entry["match"]:
             raise RulesError("Each [[tool]] needs a match")
         rule = ToolRule(entry["match"], _outcome(entry.get("outcome", ASK), "outcome"), entry.get("amount_field"),
-                        _number(entry, "ask_above"), _number(entry, "block_above"))
-        limited = rule.ask_above is not None or rule.block_above is not None
+                        _number(entry, "ask_above"), _number(entry, "block_above"), _number(entry, "hourly_limit"))
+        limited = any(v is not None for v in (rule.ask_above, rule.block_above, rule.hourly_limit))
         if limited != isinstance(rule.amount_field, str):
-            raise RulesError("amount_field and ask_above or block_above must be used together")
+            raise RulesError("amount_field must be used with ask_above, block_above or hourly_limit")
         if limited and "outcome" in entry:
             raise RulesError("Use either outcome or amount limits in a [[tool]], not both")
         tools.append(rule)
@@ -174,10 +179,13 @@ def parse_rules(text: str) -> Rules:
     domains = _strings(_table(data, "web", {"allow_domains"}), "allow_domains")
     if any("*" in d.removeprefix("*.") or "/" in d or not d.removeprefix("*.") for d in domains):
         raise RulesError('Write domains like "example.com" or "*.example.com"')
+    limits = _table(data, "limits", {"calls_per_minute"})
     return Rules(
         outcomes=dict(outcomes), tools=tuple(tools), sql_dialect=dialect,
         disposable=frozenset(DISPOSABLE) | set(_strings(_table(data, "shell", {"disposable"}), "disposable")),
         allow_domains=ALLOWED_DOMAINS + tuple(d.lower() for d in domains),
+        # Zero turns the limit off.
+        calls_per_minute=_number({"calls_per_minute": 50, **limits}, "calls_per_minute") or None,
         secret_files=tuple(p.lower() for p in _strings(_table(data, "files", {"secret"}), "secret")),
     )
 

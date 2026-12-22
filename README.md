@@ -2,7 +2,7 @@
 
 Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
 
-> **Early development.** The rule engine works today. Approvals by Telegram and Slack, the Claude Code hook and the MCP proxy are not built yet, so nothing is protected automatically.
+> **Early development.** The rule engine and the approval queue work today. Telegram and Slack messages, the Claude Code hook and the MCP proxy are not built yet, so nothing is protected automatically.
 
 The rules are ordinary code, not an AI model, so a prompt cannot talk them out of a decision.
 
@@ -56,12 +56,22 @@ print(decision.outcome, decision.reason)
 
 `quoravolt rules` lists every rule. Change them with a TOML file: see [quoravolt.example.toml](quoravolt.example.toml).
 
+## Approvals
+
+When an action needs a person, it waits in a local SQLite file with a short code. The approver replies `ok 4F2A` or `no 4F2A`.
+
+- An approval works once, for exactly the action shown, and only from the chosen person in the chosen chat.
+- No reply within 5 minutes means no. An approved action must start within a minute.
+- If a program crashes partway through an approved action, that action is never repeated by itself.
+- More than 50 actions in a minute, or an hourly total over your limit, pauses the agent and asks once.
+
 ## Limits
 
 Quoravolt is an extra layer, not a sandbox.
 
 - It judges the command it is shown. It cannot see what a script, `npm test` or a compiled program does once it starts.
 - An agent with another way to reach your database or network can go around it.
+- It runs as you, on your computer. Its rules stop an agent from editing the approval file, but a hidden script could still do it.
 - A determined attacker may find a spelling the rules do not know. Please report any you find.
 
 Give agents limited database accounts and keep backups as well.

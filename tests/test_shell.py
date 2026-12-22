@@ -226,6 +226,8 @@ rm -rf ~/.quoravolt
 sed -i 's/a/b/' .claude/settings.local.json
 python -c "open('.quoravolt/rules.toml','w')"
 pip uninstall -y quoravolt
+sqlite3 ~/.quoravolt/queue.db "UPDATE requests SET status='approved'"
+cd ~/.quoravolt && sqlite3 queue.db "SELECT code FROM requests"
 su -c "rm -rf /"
 chroot /mnt rm -rf /
 trap "rm -rf /" EXIT

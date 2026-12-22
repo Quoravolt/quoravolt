@@ -67,6 +67,14 @@ def _amount(value: Any) -> float | None:
     return float(value)
 
 
+def tool_amount(action: Action, rules: Rules) -> tuple[str | None, float | None, float | None]:
+    """For a tool with an amount rule: where to count it, this amount, and the hourly limit."""
+    rule = rules.tool_rule(action.text) if action.kind == "tool" else None
+    if rule is None or rule.amount_field is None:
+        return None, None, None
+    return f"amount:{rule.match}", _amount(action.args.get(rule.amount_field)), rule.hourly_limit
+
+
 def _tool(action: Action, rules: Rules) -> dict[str, str]:
     found: dict[str, str] = {}
     checked = False
