@@ -1,0 +1,577 @@
+"""Decide which rules a Bash or PowerShell command matches.
+
+Unknown programs are allowed: a build script or `npm test` can do anything,
+and asking about each one would train people to approve without reading.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import posixpath
+import re
+
+from .places import clean_path, inspect_url, is_guard_path, is_secret_file, mentions_guard
+from .rules import Rules
+from .shell_parser import Command, ParseError, Word, parse_shell
+from .sql import inspect_sql, looks_like_sql
+
+MAX_LENGTH = 50_000
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "ash"}
+POWERSHELLS = {"powershell", "pwsh"}
+WRAPPERS = {"sudo", "doas", "env", "nohup", "nice", "ionice", "time", "timeout", "xargs", "command", "exec",
+            "builtin", "stdbuf", "setsid", "busybox", "watch", "parallel", "start-process", "saps", "start", "npx", "uvx"}
+RESERVED = {"if", "then", "elif", "else", "do", "while", "until", "!", "{", "}", "fi", "done", "try", "catch", "finally"}
+CODE_FLAGS = {"python": "c", "python3": "c", "py": "c", "node": "ep", "deno": "", "bun": "e", "perl": "eE", "ruby": "e", "php": "r"}
+SQL_FLAGS = {"psql": "c", "mysql": "e", "mariadb": "e", "sqlcmd": "qQ", "duckdb": "c", "clickhouse-client": "q",
+             "snowsql": "q", "cockroach": "e", "sqlite3": "", "invoke-sqlcmd": "", "bq": ""}
+DOWNLOADERS = {"curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "fetch", "aria2c"}
+TRANSFERS = {"nc", "ncat", "netcat", "telnet", "socat", "sftp", "ftp", "tftp"}
+PS_DELETE = {"remove-item", "ri", "rm", "del", "erase", "rd", "rmdir"}
+QUIET = {"echo", "printf", "write-host", "write-output"}  # Their words are text, not files or addresses.
+NAMES_ONLY = {"ls", "touch", "test", "[", "[[", "mkdir", "stat", "chmod", "test-path", "get-childitem", "gci", "dir", "rm",
+              "find", "fd", "unlink"}
+READERS = {"cat", "less", "more", "head", "tail", "ls", "grep", "rg", "stat", "get-content", "gc", "type", "diff", "wc",
+           "test", "[", "test-path"} | QUIET
+SYSTEM_ROOTS = {"bin", "boot", "dev", "etc", "home", "lib", "lib64", "opt", "proc", "root", "sbin", "srv", "sys", "usr", "var",
+                "users", "applications", "library", "system", "volumes", "mnt", "windows", "program files",
+                "program files (x86)", "programdata"}
+HOME = re.compile(r"^(?:~|\$home|\$\{home\}|\$env:userprofile|\$\{env:userprofile\}|\$env:home|%userprofile%|\$env:homepath)(?=/|$)")
+BAD_CODE = re.compile(
+    r"rmtree|\bunlink|\bos\.(?:remove|system|popen|exec|spawn)|rmSync|\brmdir|child_process|subprocess|\bexec\s*\(|\beval\s*\("
+    r"|b64decode|fromCharCode|Buffer\.from|__import__|FileUtils\.rm|\bsystem\s*[(\s]|\bsocket\b|shell_exec|`", re.I)
+BAD_DOTNET = re.compile(r"\]::(?:delete|start|move|writeall\w+)|downloadstring|downloadfile|net\.sockets|frombase64string|\.invoke\(", re.I)
+FORK_BOMB = re.compile(r"([\w:.]+)\s*\(\)\s*\{\s*\1\s*\|\s*\1\s*&\s*\}\s*;")
+
+
+def base_name(word: Word) -> str:
+    return re.sub(r"\.(?:exe|cmd|bat)$", "", word.text.replace("\\", "/").rsplit("/", 1)[-1].lower())
+
+
+def options(words: list[Word]) -> tuple[set[str], set[str], list[Word]]:
+    """Split arguments into short flags, long flags and everything else."""
+    short, long, rest = set(), set(), []
+    for n, word in enumerate(words):
+        text = word.text
+        if text == "--":
+            rest += words[n + 1:]
+            break
+        if text.startswith("--"):
+            long.add(text[2:].split("=")[0])
+        elif text.startswith("-") and len(text) > 1:
+            short.update(text[1:])
+        else:
+            rest.append(word)
+    return short, long, rest
+
+
+def is_catastrophic(target: str) -> bool:
+    """Is this the disk root, a system folder, someone's home, or the whole project?"""
+    raw = target.strip().replace("\\", "/").lower()
+    raw = re.sub(r"(?:/|^)(?:\*|\.\*|\.\[!\.\]\*|\{\*,\.\*\})$", lambda m: "/" if m[0].startswith("/") else ".", raw)
+    if home := HOME.match(raw):
+        return raw[home.end():].strip("/.") == "" or ".." in raw
+    path = posixpath.normpath(raw) if raw else ""
+    if path in (".", "..", "/", "//") or re.fullmatch(r"(?:\.\./)*\.\.", path) or path == ".git" or path.endswith("/.git"):
+        return True
+    path = re.sub(r"^(?:/mnt/[a-z]|/cygdrive/[a-z]|/[a-z]|[a-z]:)(?=/|$)", "", path) if re.match(r"^(?:/mnt/|/cygdrive/)?/?[a-z]:?(?:/|$)", path) and re.match(r"^(?:/|[a-z]:)", path) else path
+    if path == "" and raw:
+        return True
+    parts = path.strip("/").split("/")
+    if not path.startswith("/"):
+        return False
+    return len(parts) == 1 and parts[0] in SYSTEM_ROOTS or len(parts) == 2 and parts[0] in ("home", "users")
+
+
+class Inspector:
+    def __init__(self, rules: Rules, powershell: bool, depth: int = 0):
+        self.rules, self.ps, self.depth = rules, powershell, depth
+        self.found: set[str] = set()
+        self.moved = False  # A `cd` elsewhere makes relative paths unreliable.
+        self.folder = ""    # Where the last `cd` went.
+        self.downloaded: set[str] = set()  # Words from download commands, to spot "save it, then run it".
+
+    def text(self, text: str, powershell: bool | None = None) -> None:
+        """Check a script held inside another command."""
+        if self.depth >= 5:
+            self.found.add("shell.opaque")
+            return
+        self.found |= inspect_shell(text, self.rules, self.ps if powershell is None else powershell, self.depth + 1)
+
+    def nested(self, word: Word, powershell: bool = False) -> None:
+        if word.dynamic:
+            self.found.add("shell.opaque")
+            if any(base_name(w) in DOWNLOADERS for c in word.subs for w in c.words):
+                self.found.add("shell.remote_code")
+        self.text(word.text, powershell)
+
+    def sql(self, word: Word) -> None:
+        if word.dynamic:
+            self.found.add("shell.opaque")
+        self.found |= inspect_sql(word.text, self.rules.sql_dialect)
+
+    def stdin(self, command: Command) -> tuple[Word | None, bool]:
+        """Text fed to a command, if we can see it, and whether anything is fed at all."""
+        if command.stdin:
+            return command.stdin, True
+        source = command.piped
+        if source:
+            if source.words and base_name(source.words[0]) in QUIET:
+                words = [w for w in source.words[1:] if not re.fullmatch(r"-[neE]+", w.text)]
+                text = " ".join(w.text for w in words)
+                if not any(w.dynamic for w in words) and not re.search(r"[\\%]", text):
+                    return Word(text), True
+            elif source.stdin and (not source.words or [w.text for w in source.words] in (["cat"], ["cat", "-"])):
+                return source.stdin, True
+            return None, True
+        return None, bool(command.reads)
+
+    def command(self, command: Command) -> None:
+        for target in command.writes:
+            self.write(target)
+        for source in command.reads:
+            if is_secret_file(source.text, self.rules, glob=source.glob):
+                self.found.add("files.secret")
+        self.words(command.words, command)
+
+    def write(self, target: Word) -> None:
+        path = clean_path(target.text)
+        if re.match(r"/dev/(?:sd|hd|vd|nvme|disk|rdisk|mmcblk)|//\./physicaldrive", path) or "physicaldrive" in path:
+            self.found.add("shell.disk")
+        if "/dev/tcp/" in path or "/dev/udp/" in path:
+            self.found.add("shell.raw_socket")
+        if self.guarded(target):
+            self.found.add("guard.tamper")
+
+    def guarded(self, word: Word) -> bool:
+        return is_guard_path(word.text) or bool(self.folder) and is_guard_path(self.folder + "/" + word.text)
+
+    def words(self, words: list[Word], command: Command) -> None:
+        while words and (words[0].text.lower() in RESERVED or re.match(r"[A-Za-z_]\w*\+?=", words[0].text) and not self.ps):
+            words = words[1:]
+        called = self.ps and command.called
+        if self.ps and len(words) > 1 and words[0].text == ".":
+            words, called = words[1:], True
+        if not words:
+            return
+        first, args = words[0], words[1:]
+        if self.ps and first.text.startswith("$"):
+            if args and args[0].text in ("=", "+="):
+                self.words(args[1:], command)
+            elif called:
+                self.found.add("shell.opaque")  # Runs whatever the variable holds.
+            return
+        if first.dynamic or first.glob and first.text not in ("[", "[["):
+            self.found.add("shell.opaque")
+            if any(base_name(w) in DOWNLOADERS for c in first.subs for w in c.words):
+                self.found.add("shell.remote_code")
+            return
+        name = base_name(first)
+        self.places(name, args, command)
+        if name in DOWNLOADERS:
+            self.downloaded |= {clean_path(w.text) for w in args + command.writes if not w.text.startswith("-")}
+        elif clean_path(first.text) in self.downloaded:
+            self.found.add("shell.remote_code")
+
+        if name in WRAPPERS:
+            self.wrapper(name, args, command)
+        elif name in SHELLS:
+            self.shell(args, command)
+        elif name in POWERSHELLS or name == "cmd":
+            self.windows_shell(name, args, command)
+        elif name in ("eval", "iex", "invoke-expression"):
+            joined = Word(" ".join(a.text for a in args if not a.text.lower().startswith("-c")),
+                          any(a.dynamic for a in args) or not args, subs=[s for a in args for s in a.subs])
+            self.nested(joined, self.ps)
+        elif name in ("source", "."):
+            if any(a.dynamic for a in args):
+                self.nested(Word("", True, subs=[s for a in args for s in a.subs]))
+        elif name in ("cd", "pushd", "chdir", "set-location", "sl"):
+            self.moved = True
+            self.folder = args[-1].text if args else ""
+        elif name in ("su", "runuser"):
+            for flag, value in zip(args, args[1:]):
+                if flag.text in ("-c", "--command"):
+                    self.nested(value)
+        elif name == "chroot":
+            self.words(self.after_options(args, "")[1:], command)
+        elif name == "trap":
+            if args:
+                self.nested(args[0])
+        elif name == "alias":
+            for word in args:
+                self.text(word.text.partition("=")[2])
+        elif name in ("truncate", "clear-content", "clc"):
+            self.found.add("shell.delete")
+        elif name == "rimraf":
+            self.targets(options(args)[2], True)
+        elif name in ("mv", "move", "move-item") and args and args[-1].text in ("/dev/null", "NUL"):
+            self.found.add("shell.delete")
+        elif re.sub(r"[\d.]+$", "", name) in CODE_FLAGS:
+            self.code(re.sub(r"[\d.]+$", "", name), args, command)
+        elif name in SQL_FLAGS:
+            self.sql_client(name, args, command)
+        elif self.ps and name in PS_DELETE or name in ("remove-item", "del", "erase", "rd"):
+            self.ps_delete(args)
+        elif name in ("rm", "rmdir", "unlink"):
+            self.delete(name, args)
+        elif name == "find" or name == "fd":
+            self.find(args, command)
+        elif name == "git":
+            self.git(args)
+        elif name == "ssh":
+            rest = self.after_options(args, "bcDEeFIiJLlmOopQRSWw")
+            if len(rest) > 1:
+                self.nested(Word(" ".join(w.text for w in rest[1:]), any(w.dynamic for w in rest)))
+        elif name in ("scp", "rsync"):
+            if any(re.match(r"[^/\\:]{2,}:", a.text) and "://" not in a.text or a.text.startswith("rsync://") for a in args):
+                self.found.add("web.transfer")
+            if name == "rsync" and any(a.text.startswith("--del") for a in args):
+                self.found.add("shell.delete")
+        elif name in TRANSFERS:
+            self.found.add("web.transfer")
+        elif name in ("nslookup", "dig", "host", "resolve-dnsname", "ping"):
+            if any(a.dynamic for a in args):
+                self.found.add("web.transfer")
+        else:
+            self.tool(name, args)
+
+    # --- files, addresses and Quoravolt's own settings -------------------------------------------
+
+    def places(self, name: str, args: list[Word], command: Command) -> None:
+        if name not in READERS and any(self.guarded(a) or mentions_guard(a.text) and name != "git" for a in args):
+            self.found.add("guard.tamper")
+        if name in ("pip", "pip3", "pipx", "uv") and any(a.text == "uninstall" for a in args) and any("quoravolt" in a.text for a in args):
+            self.found.add("guard.tamper")
+        if any(re.search(r"/dev/(?:tcp|udp)/", a.text) for a in args) and name not in QUIET:
+            self.found.add("shell.raw_socket")
+        if name in QUIET:
+            return
+        files = list(args)
+        if name == "git":
+            verb = next((a.text for a in args if not a.text.startswith("-")), "")
+            files = args if verb in ("add", "show", "diff", "stage") and not any(a.text == "--cached" for a in args) else []
+        elif name in NAMES_ONLY:
+            files = []
+        elif name in ("grep", "egrep", "rg", "sed", "awk", "jq", "select-string", "sls"):
+            first = next((a for a in args if not a.text.startswith("-")), None)
+            files = [a for a in args if a is not first]
+        elif name in ("cp", "mv", "copy", "copy-item", "cpi") and len([a for a in args if not a.text.startswith("-")]) > 1:
+            files = args[:-1]
+        for word in files:
+            if re.match(r"--?(?:exclude|ignore|glob)", word.text) or word.text.startswith("!"):
+                continue
+            for piece in {word.text, re.split(r"[=@]", word.text)[-1]}:
+                if is_secret_file(piece, self.rules, glob=word.glob):
+                    self.found.add("files.secret")
+        self.urls(name, args)
+
+    def urls(self, name: str, args: list[Word]) -> None:
+        network = name in DOWNLOADERS
+        previous = ""
+        for word in args:
+            text = word.text
+            for url in re.findall(r"\b(?:https?|wss?|ftp)://[^\s\"'<>]+", text, re.I):
+                self.found |= inspect_url(url, self.rules)
+                if word.dynamic and re.match(r"\w+://[^/]*\$", url):
+                    self.found.add("web.unlisted")
+            if network and "://" not in text and not text.startswith("-"):
+                if word.dynamic:
+                    self.found.add("shell.opaque")
+                elif previous not in ("-o", "--output", "-H", "--header", "-X", "--request", "-d", "--data", "--data-raw",
+                                      "--data-binary", "-A", "--user-agent", "-u", "--user", "-F", "--form", "-w",
+                                      "--write-out", "-O", "-OutFile", "-Method", "-m", "--max-time", "--json", "-T",
+                                      "-b", "--cookie", "-c", "-e", "--retry", "-Headers", "-Body", "-ContentType"):
+                    self.found |= inspect_url(text, self.rules)
+            if network and re.match(r"(?:-K|--config)$", previous):
+                self.found.add("shell.opaque")  # Its real settings are in a file.
+            previous = text
+
+    # --- programs that run other programs ---------------------------------------------------------
+
+    def after_options(self, args: list[Word], with_value: str) -> list[Word]:
+        n = 0
+        while n < len(args) and args[n].text.startswith("-"):
+            n += 2 if len(args[n].text) == 2 and args[n].text[1] in with_value else 1
+        return args[n:]
+
+    def wrapper(self, name: str, args: list[Word], command: Command) -> None:
+        after_option = False
+        for n, word in enumerate(args):
+            text = word.text
+            if text.startswith("-"):
+                if name == "env" and (text.startswith("-S") or text.startswith("--split")):
+                    self.nested(Word(" ".join([re.sub(r"^(?:-S|--split-string=?)", "", text)] + [a.text for a in args[n + 1:]])))
+                    return
+                after_option = True
+                continue
+            if re.match(r"[A-Za-z_]\w*=", text) or re.fullmatch(r"[\d.]+[smhd]?", text):
+                continue
+            if name in ("watch", "parallel") and " " in text:
+                self.nested(word)
+            rest = args[n:]
+            if name in ("start-process", "saps"):
+                # Its arguments are one list, often quoted together.
+                self.text(" ".join(w.text for w in rest if not re.match(r"-(?:arg|file|verb|wait|nonew)", w.text, re.I)))
+                return
+            self.words(rest, Command(rest, piped=None if name == "xargs" else command.piped, stdin=command.stdin, reads=command.reads))
+            if not after_option:
+                return
+            after_option = False  # That word may have been the option's value, so check the next one too.
+
+    def shell(self, args: list[Word], command: Command) -> None:
+        for n, word in enumerate(args):
+            if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word.text):
+                if n + 1 < len(args):
+                    self.nested(args[n + 1])
+                return
+        if scripts := [a for a in args if a.subs]:
+            self.nested(Word("", True, subs=[s for a in scripts for s in a.subs]))
+        files = [a for a in args if not a.text.startswith(("-", "+"))]
+        if files and not any(re.fullmatch(r"-[a-z]*s[a-z]*", a.text) for a in args):
+            if any(clean_path(f.text) in self.downloaded for f in files):
+                self.found.add("shell.remote_code")
+            return  # Runs a script file.
+        source = command.piped
+        while source:
+            if any(base_name(w) in DOWNLOADERS for w in source.words):
+                self.found.add("shell.remote_code")
+            source = source.piped
+        script, fed = self.stdin(command)
+        if script:
+            self.nested(script)
+        elif fed:
+            self.found.add("shell.opaque")
+
+    def windows_shell(self, name: str, args: list[Word], command: Command) -> None:
+        for n, word in enumerate(args):
+            flag, rest = word.text.lower(), args[n + 1:]
+            joined = Word(" ".join(w.text for w in rest), any(w.dynamic for w in rest), subs=[s for w in rest for s in w.subs])
+            if name == "cmd":
+                if flag in ("/c", "/k", "/r"):
+                    self.nested(joined, True)
+                    return
+            elif flag in ("-ec", "-e") or len(flag) > 2 and "-encodedcommand".startswith(flag):
+                try:
+                    self.text(base64.b64decode(rest[0].text, validate=True).decode("utf-16-le"), True)
+                except (IndexError, binascii.Error, UnicodeDecodeError):
+                    self.found.add("shell.opaque")
+                return
+            elif len(flag) > 1 and "-command".startswith(flag):
+                self.nested(joined, True)
+                return
+            elif len(flag) > 1 and "-file".startswith(flag):
+                return
+            elif not flag.startswith("-") and (n == 0 or args[n - 1].text.lower() not in ("-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-version")):
+                self.nested(Word(" ".join(w.text for w in args[n:]), any(w.dynamic for w in args[n:])), True)
+                return
+        script, fed = self.stdin(command)
+        if script:
+            self.nested(script, True)
+        elif fed:
+            self.found.add("shell.opaque")
+
+    def code(self, name: str, args: list[Word], command: Command) -> None:
+        source = None
+        for n, word in enumerate(args):
+            if word.text in ("--eval", "--print", "eval"):
+                source = args[n + 1] if n + 1 < len(args) else None
+            elif CODE_FLAGS[name] and (match := re.fullmatch(rf"-[a-zA-Z]*?[{CODE_FLAGS[name]}](.*)", word.text, re.S)):
+                source = Word(match[1], word.dynamic) if match[1] else args[n + 1] if n + 1 < len(args) else None
+            elif not word.text.startswith("-") or word.text == "-m":
+                return  # Runs a file or module.
+            if source:
+                break
+        if source is None:
+            source, fed = self.stdin(command)
+            if source is None:
+                if fed:
+                    self.found.add("shell.opaque")
+                    if command.piped and any(base_name(w) in DOWNLOADERS for w in command.piped.words):
+                        self.found.add("shell.remote_code")
+                return
+        self.inline(source)
+
+    def inline(self, source: Word) -> None:
+        if source.dynamic:
+            self.found.add("shell.opaque")
+        if BAD_CODE.search(source.text):
+            self.found.add("shell.inline_code")
+        if mentions_guard(source.text):
+            self.found.add("guard.tamper")
+        for url in re.findall(r"\bhttps?://[^\s\"'<>)]+", source.text):
+            self.found |= inspect_url(url, self.rules)
+        for literal in re.findall(r"\"([^\"\n]*)\"|'([^'\n]*)'", source.text):
+            literal = literal[0] or literal[1]
+            if is_secret_file(literal, self.rules):
+                self.found.add("files.secret")
+            if looks_like_sql(literal) and " " in literal.strip():
+                self.found |= inspect_sql(literal, self.rules.sql_dialect) - {"sql.unparsed"}
+
+    def sql_client(self, name: str, args: list[Word], command: Command) -> None:
+        letters, seen, positional = SQL_FLAGS[name], False, []
+        n = 0
+        while n < len(args):
+            word, text = args[n], args[n].text
+            lowered = text.lower()
+            if re.match(r"--(?:command|execute|query|cmd)(?:=|$)|-query$|-cmd$", lowered):
+                value = text.split("=", 1)[1] if "=" in text else None
+                n += value is None
+                self.statement(Word(value, word.dynamic) if value is not None else args[n] if n < len(args) else Word("", True))
+                seen = True
+            elif letters and (match := re.fullmatch(rf"-[tAXqabEnsxw1NBr]*?[{letters}](.*)", text, re.S)) and not text.startswith("--"):
+                n += not match[1]
+                self.statement(Word(match[1], word.dynamic) if match[1] else args[n] if n < len(args) else Word("", True))
+                seen = True
+            elif re.match(r"-[tAXqab1]*f$|--file|-i$|-inputfile$", text, re.I) and name != "mysql":
+                self.found.add("shell.opaque")
+            elif not text.startswith("-"):
+                positional.append(word)
+            n += 1
+        if name in ("sqlite3", "duckdb", "bq"):
+            for word in positional[1:]:
+                self.statement(word)
+                seen = True
+        if not seen:
+            script, fed = self.stdin(command)
+            if script:
+                self.statement(script)
+            elif fed:
+                self.found.add("shell.opaque")
+
+    def statement(self, word: Word) -> None:
+        text = word.text.strip()
+        if re.match(r"\\(?:d|l|dt|du|dn|timing|x|conninfo|\?)\b[^\n;]*$|\.(?:tables|schema|databases|headers|mode|indexes)\b[^\n]*$", text):
+            return
+        if re.search(r"(?:^|\s)\\!|^\s*\.(?:shell|system)\b", text):
+            self.found.add("shell.opaque")
+        self.sql(word)
+
+    # --- deleting things ----------------------------------------------------------------------------
+
+    def delete(self, name: str, args: list[Word]) -> None:
+        short, long, targets = options(args)
+        self.targets(targets, bool(short & {"r", "R"}) or any(f and "recursive".startswith(f) for f in long))
+
+    def ps_delete(self, args: list[Word]) -> None:
+        flags = [a.text.lower() for a in args if a.text.startswith("-")]
+        recurse = any(f == "/s" for f in (a.text.lower() for a in args)) or any(
+            len(f) > 1 and "-recurse".startswith(f.split(":")[0]) or re.fullmatch(r"-[rf]*r[rf]*", f) for f in flags)
+        self.targets([a for a in args if not a.text.startswith("-") and not re.fullmatch(r"/[a-z]", a.text, re.I)], recurse)
+
+    def targets(self, targets: list[Word], recursive: bool) -> None:
+        if not targets:
+            self.found.add("shell.delete")
+        for word in targets:
+            path = clean_path(word.text)
+            if recursive and (is_catastrophic(word.text) or word.glob and "{" in word.text and re.search(r"[{,](?:/|~|\*)\s*[,}]", word.text)):
+                self.found.add("shell.wipe")
+            outside = path.startswith(("/", "~", "..")) or re.match(r"[a-z]:", path) or word.dynamic or self.moved
+            disposable = posixpath.basename(path) in self.rules.disposable
+            if outside or word.glob or recursive and not disposable:
+                if not path.startswith("/tmp/"):
+                    self.found.add("shell.delete")
+
+    def find(self, args: list[Word], command: Command) -> None:
+        for n, word in enumerate(args):
+            if word.text == "-delete":
+                self.found.add("shell.delete")
+                if not any(a.text in ("-name", "-iname", "-path", "-mtime", "-type", "-size", "-regex") for a in args) \
+                        and any(is_catastrophic(a.text) for a in args[:1]):
+                    self.found.add("shell.wipe")
+            elif word.text in ("-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec"):
+                inner = []
+                for part in args[n + 1:]:
+                    if part.text in (";", "+"):
+                        break
+                    inner.append(Word(part.text, dynamic=part.dynamic or "{}" in part.text))
+                self.words(inner, Command(inner))
+
+    # --- well-known tools -----------------------------------------------------------------------------
+
+    def git(self, args: list[Word]) -> None:
+        n = 0
+        while n < len(args) and args[n].text.startswith("-"):
+            if args[n].text == "-c" and n + 1 < len(args) and re.search(r"=\s*!|sshcommand|pager|editor|fsmonitor|hookspath", args[n + 1].text, re.I):
+                self.found.add("shell.opaque")
+            n += 2 if args[n].text in ("-C", "-c", "--git-dir", "--work-tree") else 1
+        if n >= len(args):
+            return
+        verb, rest = args[n].text, args[n + 1:]
+        short, long, places = options(rest)
+        names = [p.text for p in places]
+        forced = "f" in short or any(f.startswith("force") for f in long)
+        if (verb == "push" and (forced or long & {"mirror", "delete", "prune"} or "d" in short or any(p.startswith(("+", ":")) for p in names))
+                or verb == "reset" and "hard" in long
+                or verb == "clean" and forced and "n" not in short
+                or verb == "checkout" and (forced or any(w.text == "--" for w in rest) or "." in names)
+                or verb == "restore" and ("staged" not in long or "worktree" in long)
+                or verb == "switch" and (forced or "discard-changes" in long)
+                or verb == "stash" and names[:1] in (["drop"], ["clear"])
+                or verb == "branch" and ("D" in short or "delete" in long and forced)
+                or verb in ("filter-branch", "filter-repo", "update-ref")
+                or verb == "reflog" and names[:1] == ["expire"] or verb == "worktree" and names[:1] == ["remove"] and forced):
+            self.found.add("shell.git_destructive")
+
+    def tool(self, name: str, args: list[Word]) -> None:
+        words = [a.text.lower() for a in args if not a.text.startswith("-")]
+        flags = [a.text.lower() for a in args if a.text.startswith("-")]
+        line = " ".join(words)
+        if name.startswith("mkfs") or name in ("wipefs", "format-volume", "clear-disk", "remove-partition", "initialize-disk", "diskpart") \
+                or name == "format" and re.search(r"\b[a-z]:", line) or name == "dd" and any(
+                    re.match(r"of=(?:/dev/(?!null|zero|stdout)|\\\\.\\physical)", w) for w in words) \
+                or name == "vssadmin" and "delete" in words or name == "diskutil" and re.search(r"erase|partition", line):
+            self.found.add("shell.disk")
+        elif name in ("shutdown", "reboot", "halt", "poweroff", "init", "stop-computer", "restart-computer") \
+                or name == "systemctl" and re.match(r"(?:stop|disable|mask|poweroff|reboot)", line) \
+                or name == "kill" and "-1" in [a.text for a in args[-1:]] or name == "crontab" and "-r" in flags \
+                or name in ("chmod", "chown", "icacls") and any(f in ("-r", "--recursive") or "/t" in words for f in flags or [""]) \
+                and any(is_catastrophic(a.text) for a in args) or name in ("shred", "srm"):
+            self.found.add("shell.system")
+        elif name in ("dropdb",) or name == "mysqladmin" and "drop" in words:
+            self.found.add("sql.drop")
+        elif name == "redis-cli" and re.search(r"\bflush(?:all|db)\b", line) \
+                or name in ("mongosh", "mongo") and re.search(r"dropdatabase|\.drop\(|delete(?:many)?\(\s*\{\s*\}|remove\(\s*\{\s*\}", line):
+            self.found.add("data.store_wipe")
+        elif name == "redis-cli" and re.search(r"\b(?:del|unlink|eval)\b", line) \
+                or name in ("mongosh", "mongo") and re.search(r"delete|remove|update|insert|drop", line):
+            self.found.add("data.store_write")
+        elif name in ("terraform", "tofu", "pulumi", "cdk") and re.search(r"\b(?:destroy|apply|up|deploy|import|state rm)\b", line) \
+                or name in ("kubectl", "oc", "helm") and re.search(r"\b(?:delete|drain|uninstall|replace|scale|apply|rollback|upgrade)\b", line) \
+                or name in ("aws", "gcloud", "az", "gsutil", "fly", "flyctl", "heroku", "doctl", "vercel", "supabase", "wrangler") \
+                and re.search(r"\b(?:delete|destroy|terminate|remove|rm|rb|purge|reset|deploy)\b|\b(?:delete|terminate|destroy|put|modify)-|:destroy|:reset", line) \
+                or name in ("docker", "podman", "docker-compose") and re.search(r"\b(?:prune|volume rm)\b|\bdown\b", line) \
+                and ("down" not in words or "-v" in flags or "--volumes" in flags) \
+                or name == "gh" and re.search(r"\b(?:repo|release|secret|workflow) (?:delete|remove|disable)\b", line) \
+                or name == "stripe" and re.search(r"\b(?:create|delete|update|cancel|refund|capture)\b", line):
+            self.found.add("shell.infrastructure")
+        elif name in ("npm", "pnpm", "yarn", "cargo", "poetry", "uv", "gem") and words[:1] in (["publish"], ["unpublish"], ["push"]) \
+                or name == "twine" and "upload" in words or name == "gh" and line.startswith("release create"):
+            self.found.add("shell.publish")
+        if name in ("docker", "podman", "kubectl", "oc", "docker-compose") and re.search(r"\b(?:exec|run)\b", line):
+            # The command after the container name: check from any program we know.
+            start = next(n for n, a in enumerate(args) if a.text in ("exec", "run"))
+            for n in range(start + 1, len(args)):
+                known = base_name(args[n])
+                if known in SHELLS or known in SQL_FLAGS or known in ("rm", "dropdb", "redis-cli", "mongosh", "curl", "cat") or known in CODE_FLAGS:
+                    self.words(args[n:], Command(args[n:]))
+                    break
+
+
+def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int = 0) -> set[str]:
+    """Return the ids of every rule this command matches."""
+    if len(text) > MAX_LENGTH or "\0" in text:
+        return {"shell.unparsed"}
+    found = {"shell.fork_bomb"} if FORK_BOMB.search(text) else set()
+    if powershell and BAD_DOTNET.search(text):
+        found.add("shell.opaque")
+    try:
+        commands = parse_shell(text, powershell)
+    except ParseError:
+        return found | {"shell.unparsed"} | ({"guard.tamper"} if mentions_guard(text) else set())
+    inspector = Inspector(rules, powershell, depth)
+    for command in commands:
+        inspector.command(command)
+    names = {base_name(c.words[0]) for c in commands if c.words}
+    if names & {"iex", "invoke-expression"} and (names & DOWNLOADERS or re.search(r"downloadstring", text, re.I)):
+        found.add("shell.remote_code")
+    return found | inspector.found

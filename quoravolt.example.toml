@@ -1,0 +1,30 @@
+# Pass this file with --rules. Everything here is optional.
+
+# Change what a rule does: "allow", "ask" or "block". `quoravolt rules` lists them all.
+[outcomes]
+"sql.write" = "ask"
+"shell.publish" = "block"
+
+[sql]
+dialect = "postgres"
+
+[shell]
+# Folders an agent may delete without asking.
+disposable = ["generated"]
+
+[web]
+allow_domains = ["api.stripe.com", "*.example.com"]
+
+[files]
+secret = ["*.keystore"]
+
+# The first matching tool rule wins. Limits use the units your tool uses.
+[[tool]]
+match = "*refund*"
+amount_field = "amount"
+ask_above = 200
+block_above = 5000
+
+[[tool]]
+match = "mcp__github__create_issue"
+outcome = "allow"
