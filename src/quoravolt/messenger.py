@@ -63,7 +63,6 @@ def request_text(request: Request, hint: str = "") -> str:
 class Messenger:
     def __init__(self, queue: Queue, channel: Channel, sleep=time.sleep):
         self.queue, self.channel, self.sleep = queue, channel, sleep
-        self.owner = secrets.token_hex(8)
 
     def ask(self, request: Request) -> Request:
         """Send the request once, then wait for an answer or the deadline."""
@@ -75,17 +74,18 @@ class Messenger:
             except ChannelError as error:
                 self.queue.withdraw(request.id, str(error))
                 raise
+        owner = secrets.token_hex(8)  # One per question, because several threads may be asking at once.
         try:
             while (request := self.queue.get(request.id)).status == PENDING:
-                self._listen(request)
+                self._listen(request, owner)
         finally:
-            self.queue.release(self.channel.account, self.owner)
+            self.queue.release(self.channel.account, owner)
         if request.status == EXPIRED:
             self._try_send(request.conversation, f"{request.code} expired. It did not run.")
         return request
 
-    def _listen(self, request: Request) -> None:
-        position = self.queue.lease(self.channel.account, self.owner, LEASE_SECONDS)
+    def _listen(self, request: Request, owner: str) -> None:
+        position = self.queue.lease(self.channel.account, owner, LEASE_SECONDS)
         if position is None:
             self.sleep(0.5)  # Another process is listening for everyone.
             return
@@ -104,7 +104,7 @@ class Messenger:
             if reply.handled and message.conversation == request.conversation:
                 self._try_send(message.conversation, reply.message)
         # Saved after the answers. After a crash they are read again, which changes nothing.
-        self.queue.advance(self.channel.account, self.owner, position)
+        self.queue.advance(self.channel.account, owner, position)
 
     def _send(self, conversation: str, text: str) -> None:
         for attempt in range(3):

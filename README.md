@@ -2,7 +2,7 @@
 
 Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
 
-> **Early development.** The rule engine, Telegram and Slack approvals, and the Claude Code hook are built, but have had little real use. The MCP proxy is not built yet.
+> **Early development.** Telegram approvals and the Claude Code hook work, but have had little real use. The MCP proxy and `@guard` have only been tried with sample programs, and Slack has not been tried in a real workspace yet.
 
 The rules are ordinary code, not an AI model, so a prompt cannot talk them out of a decision.
 
@@ -105,12 +105,47 @@ Then start a new Claude Code session.
 
 `quoravolt uninstall claude-code` (with `--project` if you used it) takes it out again. If you removed Python or Quoravolt first and Claude Code now blocks everything, delete the entries containing `quoravolt` from the settings file that `install` printed.
 
+## Other agents through MCP
+
+Any MCP client that starts local (stdio) servers can use Quoravolt. Put it in front of the server's own command:
+
+```json
+{
+  "mcpServers": {
+    "stripe": {
+      "command": "quoravolt",
+      "args": ["mcp", "--name", "stripe", "--", "npx", "-y", "your-mcp-server"]
+    }
+  }
+}
+```
+
+- The agent sees the same tools. Risky calls wait for your reply, and known secret formats are removed from results.
+- In your rules, the tools are called `mcp__stripe__create_refund` and so on, using the name you gave.
+- Some clients give up on a call after a minute or so. If that happens, the request is withdrawn and does not run.
+- Only that server's tools and local files it reads are checked, not the client's own shell or file tools. Servers reached by web address are not supported.
+- In Claude Code, use either this or the hook, or you will be asked twice.
+
+The [examples](examples) folder has a pretend shop server, ready to open in Claude Code.
+
+## Python agents
+
+```python
+from quoravolt import NotAllowed, guard
+
+@guard
+def create_refund(customer: str, amount: float): ...
+```
+
+Each call is checked first, and waits if it needs approval. If it is refused, the function does not run and `NotAllowed` is raised with a reason you can show the agent. It works on `async` functions too. Your `[[tool]]` rules match the function's name, or the one you set with `@guard(name="...")`. Results are returned as they are, with nothing removed.
+
 ## Limits
 
 Quoravolt is an extra layer, not a sandbox.
 
 - In Claude Code, only the kinds of calls listed above are checked.
 - It judges the command it is shown. It cannot see what a script, `npm test` or a compiled program does once it starts.
+- An agent that can edit its own MCP settings can take the proxy out.
 - An agent with another way to reach your database or network can go around it.
 - It runs as you, on your computer. Its rules stop an agent from editing the approval file, but a hidden script could still do it.
 - A determined attacker may find a spelling the rules do not know. Please report any you find.

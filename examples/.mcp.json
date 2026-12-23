@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "shop": {
+      "command": "python",
+      "args": ["-P", "-m", "quoravolt", "mcp", "--name", "shop", "--", "python", "refund_server.py"]
+    }
+  }
+}

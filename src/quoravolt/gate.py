@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from .approvals import APPROVED, PENDING, REPLY_SECONDS, RUNNING, SUCCEEDED, UNCERTAIN, Queue, Request
+from .approvals import APPROVED, CANCELLED, EXPIRED, PENDING, REPLY_SECONDS, RUNNING, SUCCEEDED, UNCERTAIN, Queue, Request
 from .engine import Action, Decision, decide, tool_amount
 from .messenger import Messenger
 from .rules import ALLOW, ASK, BLOCK, RULES, Rules
@@ -132,6 +132,24 @@ class Gate:
             return self.queue.claim(review.request.id, action)
         except Exception:
             return False
+
+    def explain(self, review: Review) -> str:
+        """Why an action did not run, in words meant for the agent."""
+        advice = "Do not try another way to do the same thing. Tell the user."
+        if review.outcome != ASK or review.request is None:
+            return f"Quoravolt blocked this: {review.decision.reason} [{', '.join(review.decision.rules)}]. {advice}"
+        why = "It was not approved"
+        try:
+            request = self.queue.get(review.request.id)
+            if request.status == CANCELLED:
+                why = "The approver said no"
+            elif request.status == EXPIRED and request.expires_at > self.queue.clock():
+                why = "The approval request could not be delivered"
+            elif request.status == EXPIRED:
+                why = "Nobody approved it in time"
+        except Exception:
+            pass  # The answer is still no. Only the details are missing.
+        return f"Quoravolt did not run this. {why}. It needed approval because: {review.decision.reason}. {advice}"
 
     def done(self, review: Review, *, succeeded: bool) -> None:
         if review.request:

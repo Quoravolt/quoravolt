@@ -1,4 +1,4 @@
-"""quoravolt init | test | install | uninstall | check | scrub | rules"""
+"""quoravolt init | test | install | uninstall | mcp | check | scrub | rules"""
 from __future__ import annotations
 
 import argparse
@@ -9,7 +9,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from . import __version__, claude_code
+from . import __version__, claude_code, mcp_proxy
 from .engine import KINDS, Action, decide
 from .messenger import ChannelError
 from .rules import ALLOW, ASK, BLOCK, RULES, Rules, RulesError, load_rules
@@ -42,6 +42,10 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("agent", choices=["claude-code"])
         command.add_argument("--project", action="store_true", help="only in the current folder, not everywhere")
     commands.add_parser("hook", help="used by Claude Code: handles one event from stdin")
+    proxy = commands.add_parser("mcp", help="run an MCP server with every tool call checked",
+                                usage="quoravolt mcp --name NAME -- COMMAND [ARGUMENTS ...]")
+    proxy.add_argument("--name", required=True, help="your name for this server. Tools become mcp__NAME__tool in your rules")
+    proxy.add_argument("server", nargs="+", help="the command that starts the server")
     options = parser.parse_args(argv)
 
     for stream in (sys.stdin, sys.stdout, sys.stderr):
@@ -55,8 +59,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if options.command == "hook":
         return claude_code.run(sys.stdin.read, print, lambda text: print(text, file=sys.stderr))
-    if options.command in ("init", "test", "install", "uninstall"):
+    if options.command in ("init", "test", "install", "uninstall", "mcp"):
         try:
+            if options.command == "mcp":
+                return mcp_proxy.run(open_gate(), options.name, options.server)
             if options.command in ("install", "uninstall"):
                 return install_command(options.command == "install", Path.cwd() if options.project else None)
             return init_command(options.channel) if options.command == "init" else test_command()

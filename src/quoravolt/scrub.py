@@ -65,6 +65,19 @@ def scrub(text: str, *, personal: bool = False) -> tuple[str, dict[str, int]]:
     return text, found
 
 
+def clean_result(value: Any) -> Any:
+    """Scrub what a tool returned, keeping its shape and leaving encoded pictures and sound alone."""
+    if isinstance(value, str):
+        return scrub(value)[0]
+    if isinstance(value, list):
+        return [clean_result(item) for item in value]
+    if isinstance(value, dict):
+        if value.get("type") in ("image", "audio") or value.get("isImage") is True:
+            return value  # A match in there would only be chance.
+        return {name: item if name == "blob" else clean_result(item) for name, item in value.items()}
+    return value
+
+
 def scrub_value(value: Any, *, personal: bool = False) -> Any:
     """Scrub every string inside JSON-like data, keeping its shape."""
     if isinstance(value, str):

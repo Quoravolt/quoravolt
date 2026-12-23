@@ -17,11 +17,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import setup
-from .approvals import CANCELLED, EXPIRED, Queue
+from .approvals import Queue
 from .engine import Action, decide
 from .gate import Gate
-from .rules import ASK, BLOCK, SEVERITY
-from .scrub import scrub
+from .rules import ALLOW, SEVERITY
+from .scrub import clean_result
 
 TOOLS = "^(?:Bash|PowerShell|Monitor|Read|Write|Edit|MultiEdit|NotebookEdit|Grep|WebFetch|mcp__.*)$"
 EVENTS = ("PreToolUse", "PostToolUse", "PostToolUseFailure")
@@ -65,40 +65,16 @@ def before(event: dict, gate: Gate) -> dict | None:
     found = actions(event["tool_name"], event["tool_input"], event.get("cwd") or "")
     action = max(found, key=lambda a: SEVERITY[decide(a, gate.rules).outcome])
     review = gate.review(action, session=event["session_id"], key=event["tool_use_id"])
-    if review.outcome == BLOCK:
-        return _answer("deny", f"Quoravolt blocked this: {review.decision.reason} [{', '.join(review.decision.rules)}]. "
-                               "Do not try another way to do the same thing. Tell the user what was blocked.")
-    if review.outcome != ASK:
+    if review.outcome == ALLOW:
         return None
     if gate.permit(review, action):
         return _answer("allow", "Approved in chat through Quoravolt.")
-    request = gate.queue.get(review.request.id)
-    if request.status == CANCELLED:
-        why = "The approver said no"
-    elif request.status == EXPIRED and request.expires_at > gate.queue.clock():
-        why = "The approval request could not be delivered"
-    else:
-        why = "Nobody approved it in time"
-    return _answer("deny", f"Quoravolt did not run this. {why}. It needed approval because: {review.decision.reason}. "
-                           "Do not try another way to do the same thing. Tell the user.")
-
-
-def clean(value: Any) -> Any:
-    """Remove secrets from a tool's result without changing its shape, which Claude Code would reject."""
-    if isinstance(value, str):
-        return scrub(value)[0]
-    if isinstance(value, list):
-        return [clean(item) for item in value]
-    if isinstance(value, dict):
-        if value.get("type") == "image" or value.get("isImage") is True:
-            return value  # Encoded pixels, where a match would only be chance.
-        return {name: clean(item) for name, item in value.items()}
-    return value
+    return _answer("deny", gate.explain(review))
 
 
 def after(event: dict) -> dict | None:
     result = event.get("tool_response")
-    cleaned = clean(result)
+    cleaned = clean_result(result)
     if cleaned == result:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": cleaned}}
