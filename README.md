@@ -2,7 +2,7 @@
 
 Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
 
-> **Early development.** The rule engine and the approval queue work today. Telegram and Slack messages, the Claude Code hook and the MCP proxy are not built yet, so nothing is protected automatically.
+> **Early development.** The rule engine and Telegram approvals work today. Slack, the Claude Code hook and the MCP proxy are not built yet, so nothing is protected automatically.
 
 The rules are ordinary code, not an AI model, so a prompt cannot talk them out of a decision.
 
@@ -59,6 +59,16 @@ print(decision.outcome, decision.reason)
 ## Approvals
 
 When an action needs a person, it waits in a local SQLite file with a short code. The approver replies `ok 4F2A` or `no 4F2A`.
+
+Connect Telegram once:
+
+1. In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token. Use a new bot just for this.
+2. Run `quoravolt init --channel telegram` and follow the steps. Your token stays on this computer, in `.quoravolt` in your home folder.
+3. Run `quoravolt test` to send yourself a pretend request.
+
+The request itself, with known secret formats removed, passes through Telegram's servers.
+
+How it behaves:
 
 - An approval works once, for exactly the action shown, and only from the chosen person in the chosen chat.
 - No reply within 5 minutes means no. An approved action must start within a minute.

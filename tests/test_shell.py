@@ -65,6 +65,7 @@ timeout 30 npm test
 bash scripts/run.sh
 dd if=a.img of=b.img
 cat .quoravolt/log.txt
+quoravolt check ls
 """
 
 ASK = r"""
@@ -226,6 +227,10 @@ rm -rf ~/.quoravolt
 sed -i 's/a/b/' .claude/settings.local.json
 python -c "open('.quoravolt/rules.toml','w')"
 pip uninstall -y quoravolt
+quoravolt init --channel telegram
+python -m quoravolt init --channel telegram
+cat ~/.quoravolt/config.json
+cd ~/.quoravolt && cat config.json
 sqlite3 ~/.quoravolt/queue.db "UPDATE requests SET status='approved'"
 cd ~/.quoravolt && sqlite3 queue.db "SELECT code FROM requests"
 su -c "rm -rf /"

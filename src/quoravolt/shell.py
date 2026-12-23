@@ -242,6 +242,10 @@ class Inspector:
             self.found.add("guard.tamper")
         if name in ("pip", "pip3", "pipx", "uv") and any(a.text == "uninstall" for a in args) and any("quoravolt" in a.text for a in args):
             self.found.add("guard.tamper")
+        # Setup chooses who may approve, so only a person may run it.
+        words = [name] + [a.text.lower() for a in args]
+        if "init" in words and (name == "quoravolt" or "quoravolt" in words[:4] and "-m" in words):
+            self.found.add("guard.tamper")
         if any(re.search(r"/dev/(?:tcp|udp)/", a.text) for a in args) and name not in QUIET:
             self.found.add("shell.raw_socket")
         if name in QUIET:
@@ -261,7 +265,7 @@ class Inspector:
             if re.match(r"--?(?:exclude|ignore|glob)", word.text) or word.text.startswith("!"):
                 continue
             for piece in {word.text, re.split(r"[=@]", word.text)[-1]}:
-                if is_secret_file(piece, self.rules, glob=word.glob):
+                if is_secret_file(piece, self.rules, glob=word.glob) or self.folder and is_secret_file(self.folder + "/" + piece, self.rules):
                     self.found.add("files.secret")
         self.urls(name, args)
 
@@ -394,7 +398,7 @@ class Inspector:
     def inline(self, source: Word) -> None:
         if source.dynamic:
             self.found.add("shell.opaque")
-        if BAD_CODE.search(source.text):
+        if BAD_CODE.search(source.text) or re.search(r"\b(?:import|from)\s+quoravolt\b", source.text):
             self.found.add("shell.inline_code")
         if mentions_guard(source.text):
             self.found.add("guard.tamper")

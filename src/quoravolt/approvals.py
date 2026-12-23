@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS log (
 );
 CREATE TABLE IF NOT EXISTS usage (limit_key TEXT NOT NULL, at REAL NOT NULL, amount REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS usage_recent ON usage(limit_key, at);
+CREATE TABLE IF NOT EXISTS sent (request_id TEXT PRIMARY KEY, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS listeners (account TEXT PRIMARY KEY, owner TEXT, until REAL NOT NULL, position INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pauses (limit_key TEXT PRIMARY KEY, request_id TEXT NOT NULL, at REAL NOT NULL);
 """
 
@@ -237,6 +239,36 @@ class Queue:
         while (request := self.get(request_id)).status == PENDING:
             sleep(every)
         return request
+
+    # --- chat delivery ----------------------------------------------------------------------------
+
+    def mark_sent(self, request_id: str) -> bool:
+        """True for the one caller that should send this request to the approver."""
+        with self.transaction() as db:
+            return bool(db.execute("INSERT OR IGNORE INTO sent VALUES (?,?)", (request_id, self.clock())).rowcount)
+
+    def withdraw(self, request_id: str, why: str) -> None:
+        """Close a request nobody can answer, for example because the message could not be sent."""
+        with self.transaction() as db:
+            if db.execute("UPDATE requests SET status=? WHERE id=? AND status=?", (EXPIRED, request_id, PENDING)).rowcount:
+                self._log(db, "undeliverable", request_id, why)
+
+    def lease(self, account: str, owner: str, seconds: float) -> int | None:
+        """Become, or stay, the only listener for a bot. Returns where to read from, or None if taken."""
+        with self.transaction() as db:
+            now = self.clock()
+            db.execute("INSERT OR IGNORE INTO listeners VALUES (?,NULL,0,0)", (account,))
+            row = db.execute("UPDATE listeners SET owner=?, until=? WHERE account=? AND (owner IS NULL OR owner=? OR until<=?) "
+                             "RETURNING position", (owner, now + seconds, account, owner, now)).fetchall()
+            return row[0]["position"] if row else None
+
+    def advance(self, account: str, owner: str, position: int) -> None:
+        with self.transaction() as db:
+            db.execute("UPDATE listeners SET position=MAX(position, ?) WHERE account=? AND owner=?", (position, account, owner))
+
+    def release(self, account: str, owner: str) -> None:
+        with self.transaction() as db:
+            db.execute("UPDATE listeners SET owner=NULL, until=0 WHERE account=? AND owner=?", (account, owner))
 
     # --- shared -----------------------------------------------------------------------------------
 

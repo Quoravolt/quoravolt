@@ -1,14 +1,18 @@
-"""quoravolt check | scrub | rules"""
+"""quoravolt init | test | check | scrub | rules"""
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
+import secrets
 import sys
 
 from . import __version__
 from .engine import KINDS, Action, decide
+from .messenger import ChannelError
 from .rules import ALLOW, ASK, BLOCK, RULES, Rules, RulesError, load_rules
 from .scrub import scrub
+from .setup import SetupError, connect_telegram, load_config, open_gate
 
 EXIT = {ALLOW: 0, ASK: 10, BLOCK: 20}  # argparse already uses 2 for wrong usage.
 
@@ -26,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
     clean = commands.add_parser("scrub", help="remove secrets from stdin")
     clean.add_argument("--personal", action="store_true", help="also remove emails and card numbers")
     commands.add_parser("rules", help="list every rule and what it does by default")
+    init = commands.add_parser("init", help="connect the chat account that approves actions")
+    init.add_argument("--channel", choices=["telegram"], required=True)
+    commands.add_parser("test", help="send yourself a pretend approval request")
     options = parser.parse_args(argv)
 
     for stream in (sys.stdin, sys.stdout, sys.stderr):
@@ -37,6 +44,15 @@ def main(argv: list[str] | None = None) -> int:
         if found:
             print("Removed: " + ", ".join(f"{n} {kind}" for kind, n in found.items()), file=sys.stderr)
         return 0
+    if options.command in ("init", "test"):
+        try:
+            return init_command() if options.command == "init" else test_command()
+        except (SetupError, ChannelError, RulesError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 1
+        except (KeyboardInterrupt, EOFError):
+            print("\nStopped.", file=sys.stderr)
+            return 1
     if options.command == "rules":
         for rule, (outcome, reason) in RULES.items():
             print(f"{outcome:<6} {rule:<24} {reason}")
@@ -55,6 +71,41 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"{decision.outcome.upper()}  {decision.reason}" + (f"  [{', '.join(decision.rules)}]" if decision.rules else ""))
     return EXIT[decision.outcome]
+
+
+
+def _yes(question: str) -> bool:
+    return input(question).strip().lower() in ("y", "yes")
+
+
+def init_command() -> int:
+    if not sys.stdin.isatty():
+        raise SetupError("Setup chooses who may approve actions, so a person has to run it in a terminal")
+    try:
+        load_config()
+    except SetupError:
+        pass
+    else:
+        if not _yes("Quoravolt is already connected. Replace that connection? [y/N] "):
+            return 1
+    print("Create a bot in Telegram: message @BotFather, send /newbot, and copy the token it gives you.")
+    connect_telegram(getpass.getpass("Paste the token (it stays hidden): ").strip(), _yes)
+    print("Saved. Try it now: quoravolt test")
+    return 0
+
+
+def test_command() -> int:
+    gate = open_gate()
+    action = Action("tool", "pretend_refund", {"amount": 1200, "note": "This is only a test. No money moves."})
+    review = gate.review(action, session="test", key=secrets.token_hex(8))
+    if review.request is None:
+        print(f"{review.outcome.upper()}  {review.decision.reason}")
+        return EXIT[review.outcome]
+    print(f"Sent. Reply ok {review.request.code} or no {review.request.code} in the chat. Waiting up to 5 minutes...", flush=True)
+    allowed = gate.permit(review, action)
+    gate.done(review, succeeded=allowed)
+    print("Approved. A real action would run now." if allowed else "Not approved. A real action would not run.")
+    return 0 if allowed else EXIT[BLOCK]
 
 
 if __name__ == "__main__":

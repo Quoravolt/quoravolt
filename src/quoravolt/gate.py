@@ -3,8 +3,8 @@
     gate = Gate(rules, queue, approver="telegram:42", conversation="telegram:42")
     review = gate.review(action, session="s1", key="call-7")
     if review.outcome == "ask":
-        ...send review.request to the approver...
-    if gate.permit(review, action):   # Waits for the answer when there is a question.
+        ...tell the agent it is waiting...
+    if gate.permit(review, action):   # Sends the question, if there is one, and waits.
         ...run it once...
         gate.done(review, succeeded=True)
 """
@@ -16,6 +16,7 @@ from typing import Callable
 
 from .approvals import APPROVED, PENDING, REPLY_SECONDS, RUNNING, SUCCEEDED, UNCERTAIN, Queue, Request
 from .engine import Action, Decision, decide, tool_amount
+from .messenger import Messenger
 from .rules import ALLOW, ASK, BLOCK, RULES, Rules
 
 MINUTE, HOUR = 60, 3600
@@ -37,9 +38,10 @@ def _refuse(rule: str, detail: str = "") -> Decision:
 
 
 class Gate:
-    def __init__(self, rules: Rules, queue: Queue, *, approver: str, conversation: str, seconds: float = REPLY_SECONDS):
+    def __init__(self, rules: Rules, queue: Queue, *, approver: str, conversation: str, seconds: float = REPLY_SECONDS,
+                 messenger: Messenger | None = None):
         self.rules, self.queue, self.seconds = rules, queue, seconds
-        self.approver, self.conversation = approver, conversation
+        self.approver, self.conversation, self.messenger = approver, conversation, messenger
 
     def review(self, action: Action, *, session: str, key: str) -> Review:
         """Decide on one action. `key` must be unique to this attempt. Errors block."""
@@ -123,7 +125,10 @@ class Gate:
         if review.outcome != ASK or review.request is None:
             return False
         try:
-            self.queue.wait(review.request.id, sleep=sleep)
+            if self.messenger:
+                self.messenger.ask(review.request)
+            else:
+                self.queue.wait(review.request.id, sleep=sleep)
             return self.queue.claim(review.request.id, action)
         except Exception:
             return False
