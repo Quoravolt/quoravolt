@@ -2,7 +2,7 @@
 
 Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
 
-> **Early development.** The rule engine, Telegram approvals and the Claude Code hook are built. The hook is new and has had little real use. Slack and the MCP proxy are not built yet.
+> **Early development.** The rule engine, Telegram and Slack approvals, and the Claude Code hook are built, but have had little real use. The MCP proxy is not built yet.
 
 The rules are ordinary code, not an AI model, so a prompt cannot talk them out of a decision.
 
@@ -60,13 +60,25 @@ print(decision.outcome, decision.reason)
 
 When an action needs a person, it waits in a local SQLite file with a short code. The approver replies `ok 4F2A` or `no 4F2A`.
 
-Connect Telegram once:
+Connect Telegram or Slack, one at a time. Connecting one replaces the other.
+
+**Telegram:**
 
 1. In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token. Use a new bot just for this.
 2. Run `quoravolt init --channel telegram` and follow the steps. Your token stays on this computer, in `.quoravolt` in your home folder.
 3. Run `quoravolt test` to send yourself a pretend request.
 
-The request itself, with known secret formats removed, passes through Telegram's servers.
+**Slack:** you create a private app in your own workspace. Some workspaces need an admin to allow it.
+
+1. Run `quoravolt init --channel slack`. Your browser opens Slack's "create an app" page, already filled in.
+2. Choose your workspace, create the app and install it.
+3. Under **OAuth & Permissions**, copy the **Bot User OAuth Token** and paste it into the terminal.
+4. In Slack, open the app's **Messages** tab and send it the `pair` message shown in the terminal.
+5. Run `quoravolt test`.
+
+Reply in Slack as a new message, not in a thread. The app can only send messages and see its own direct messages. Quoravolt reads that chat every 3 seconds while a request is waiting.
+
+The request itself, with known secret formats removed, passes through Telegram's or Slack's servers.
 
 How it behaves:
 

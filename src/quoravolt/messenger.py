@@ -40,13 +40,15 @@ class Message:
 
 
 class Channel(Protocol):
+    name: str
     account: str
 
+    def invite(self, code: str) -> str: ...
     def send(self, conversation: str, text: str) -> None: ...
     def poll(self, position: int, seconds: int) -> tuple[list[Message], int]: ...
 
 
-def request_text(request: Request) -> str:
+def request_text(request: Request, hint: str = "") -> str:
     """The message a person decides on. Lines from the action are marked, so they cannot pose as ours."""
     lines = request.summary.split("\n")
     if len(lines) > MAX_LINES:
@@ -54,7 +56,7 @@ def request_text(request: Request) -> str:
         lines = lines[:half] + [f"[... {len(lines) - 2 * half} lines not shown ...]"] + lines[-half:]
     minutes = max(1, round((request.expires_at - request.created_at) / 60))
     return (f"Approval needed: {request.code}\n\nWhy: {request.reason}\n\n" + "\n".join("| " + line for line in lines) +
-            f"\n\nReply ok {request.code} to run it once, or no {request.code} to stop it."
+            f"\n\nReply ok {request.code} to run it once, or no {request.code} to stop it." + (f"\n{hint}" if hint else "") +
             f"\nNo reply in {minutes} minute{'s' * (minutes != 1)} means no.")
 
 
@@ -69,7 +71,7 @@ class Messenger:
             return request
         if self.queue.mark_sent(request.id):
             try:
-                self._send(request.conversation, request_text(request))
+                self._send(request.conversation, request_text(request, getattr(self.channel, "hint", "")))
             except ChannelError as error:
                 self.queue.withdraw(request.id, str(error))
                 raise

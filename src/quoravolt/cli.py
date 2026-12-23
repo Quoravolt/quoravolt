@@ -6,6 +6,7 @@ import getpass
 import json
 import secrets
 import sys
+import webbrowser
 from pathlib import Path
 
 from . import __version__, claude_code
@@ -13,7 +14,9 @@ from .engine import KINDS, Action, decide
 from .messenger import ChannelError
 from .rules import ALLOW, ASK, BLOCK, RULES, Rules, RulesError, load_rules
 from .scrub import scrub
-from .setup import SetupError, connect_telegram, load_config, open_gate
+from .setup import CHANNELS, SetupError, connect, load_config, open_gate
+from .slack import CREATE_APP, Slack
+from .telegram import Telegram
 
 EXIT = {ALLOW: 0, ASK: 10, BLOCK: 20}  # argparse already uses 2 for wrong usage.
 
@@ -32,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     clean.add_argument("--personal", action="store_true", help="also remove emails and card numbers")
     commands.add_parser("rules", help="list every rule and what it does by default")
     init = commands.add_parser("init", help="connect the chat account that approves actions")
-    init.add_argument("--channel", choices=["telegram"], required=True)
+    init.add_argument("--channel", choices=CHANNELS, required=True)
     commands.add_parser("test", help="send yourself a pretend approval request")
     for name, text in (("install", "check everything an agent does from now on"), ("uninstall", "stop checking an agent")):
         command = commands.add_parser(name, help=text)
@@ -56,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if options.command in ("install", "uninstall"):
                 return install_command(options.command == "install", Path.cwd() if options.project else None)
-            return init_command() if options.command == "init" else test_command()
+            return init_command(options.channel) if options.command == "init" else test_command()
         except (SetupError, ChannelError, RulesError) as error:
             print(f"Error: {error}", file=sys.stderr)
             return 1
@@ -88,7 +91,7 @@ def _yes(question: str) -> bool:
     return input(question).strip().lower() in ("y", "yes")
 
 
-def init_command() -> int:
+def init_command(channel: str) -> int:
     if not sys.stdin.isatty():
         raise SetupError("Setup chooses who may approve actions, so a person has to run it in a terminal")
     try:
@@ -98,8 +101,17 @@ def init_command() -> int:
     else:
         if not _yes("Quoravolt is already connected. Replace that connection? [y/N] "):
             return 1
-    print("Create a bot in Telegram: message @BotFather, send /newbot, and copy the token it gives you.")
-    connect_telegram(getpass.getpass("Paste the token (it stays hidden): ").strip(), _yes)
+    if channel == "slack":
+        print("Opening Slack in your browser to create a private app, already filled in:\n"
+              "  1. Choose your workspace, then Next, then Create\n"
+              "  2. Install it to the workspace and allow it\n"
+              "  3. Under OAuth & Permissions, copy the Bot User OAuth Token (it starts with xoxb-)\n\n"
+              f"If the browser does not open, use this link:\n{CREATE_APP}\n")
+        webbrowser.open(CREATE_APP)
+    else:
+        print("Create a bot in Telegram: message @BotFather, send /newbot, and copy the token it gives you.")
+    token = getpass.getpass("Paste the token (it stays hidden): ").strip()
+    connect(Slack(token) if channel == "slack" else Telegram(token), token, _yes)
     print("Saved. Try it now: quoravolt test")
     return 0
 

@@ -56,8 +56,11 @@ class Telegram:
             return TemporaryChannelError(f"Telegram is busy ({status})")
         return ChannelError(f"Telegram refused the request ({status})")
 
-    def username(self) -> str:
-        return self.call("getMe")["username"]
+    def invite(self, code: str) -> str:
+        """Check the token, and tell the person how to pair."""
+        bot = self.call("getMe")["username"]
+        return (f"Connected to @{bot}. Now, on the phone that will approve actions:\n"
+                f"  1. Open https://t.me/{bot} and press Start\n  2. Send this message:  pair {code}")
 
     def send(self, conversation: str, text: str) -> None:
         # Plain text, so nothing in an action can become formatting or a disguised link.

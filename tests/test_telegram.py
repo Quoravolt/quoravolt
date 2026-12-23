@@ -219,7 +219,7 @@ def connect(fake, home, on_code, yes=True):
         said.append(text)
         if "pair " in text:
             on_code(text.split("pair ")[1].split()[0])
-    setup.connect_telegram(TOKEN, lambda question: said.append(question) or yes, say, home, Telegram(TOKEN, fake.url))
+    setup.connect(Telegram(TOKEN, fake.url), TOKEN, lambda question: said.append(question) or yes, say, home)
     return said
 
 

@@ -11,12 +11,14 @@ from typing import Callable
 
 from .approvals import Queue
 from .gate import Gate
-from .messenger import ChannelError, Message, Messenger, TemporaryChannelError
+from .messenger import Channel, ChannelError, Message, Messenger, TemporaryChannelError
 from .rules import Rules, load_rules
+from .slack import Slack
 from .telegram import Telegram
 
 HOME = Path.home() / ".quoravolt"
 PAIR_SECONDS = 300
+CHANNELS = ("telegram", "slack")
 
 
 class SetupError(RuntimeError):
@@ -39,14 +41,20 @@ def load_config(home: Path | None = None) -> dict:
     home = home or HOME
     try:
         config = json.loads((home / "config.json").read_text(encoding="utf-8"))
-        if config["channel"] != "telegram" or not all(
+        if config["channel"] not in CHANNELS or not all(
                 isinstance(config[k], str) and config[k] for k in ("token", "approver", "conversation")):
             raise ValueError
         return config
     except FileNotFoundError:
-        raise SetupError("Quoravolt is not connected yet. Run: quoravolt init --channel telegram") from None
+        raise SetupError("Quoravolt is not connected yet. Run: quoravolt init --channel telegram (or slack)") from None
     except (OSError, ValueError, KeyError, TypeError):
-        raise SetupError("The saved connection is damaged. Run: quoravolt init --channel telegram") from None
+        raise SetupError("The saved connection is damaged. Run: quoravolt init --channel telegram (or slack)") from None
+
+
+def open_channel(config: dict) -> Channel:
+    if config["channel"] == "slack":
+        return Slack(config["token"], config["conversation"])
+    return Telegram(config["token"])
 
 
 def open_gate(home: Path | None = None) -> Gate:
@@ -56,10 +64,10 @@ def open_gate(home: Path | None = None) -> Gate:
     path = home / "rules.toml"
     queue = Queue(home / "queue.db")
     return Gate(load_rules(path) if path.exists() else Rules(), queue, approver=config["approver"],
-                conversation=config["conversation"], messenger=Messenger(queue, Telegram(config["token"])))
+                conversation=config["conversation"], messenger=Messenger(queue, open_channel(config)))
 
 
-def pair(channel: Telegram, code: str, *, clock=time.monotonic, sleep=time.sleep) -> tuple[Message, int]:
+def pair(channel: Channel, code: str, *, clock=time.monotonic, sleep=time.sleep) -> tuple[Message, int]:
     """Wait for the pairing code in a private chat. Whoever sends it becomes the approver."""
     deadline, position = clock() + PAIR_SECONDS, 0
     while (left := deadline - clock()) > 0:
@@ -74,14 +82,11 @@ def pair(channel: Telegram, code: str, *, clock=time.monotonic, sleep=time.sleep
     raise SetupError("No pairing message arrived in 5 minutes. Run the command again")
 
 
-def connect_telegram(token: str, confirm: Callable[[str], bool], say: Callable[[str], None] = print,
-                     home: Path | None = None, channel: Telegram | None = None) -> None:
+def connect(channel: Channel, token: str, confirm: Callable[[str], bool], say: Callable[[str], None] = print,
+            home: Path | None = None) -> None:
     home = home or HOME
-    channel = channel or Telegram(token)
-    bot = channel.username()
     code = secrets.token_hex(4).upper()
-    say(f"\nConnected to @{bot}. Now, on the phone that will approve actions:\n"
-        f"  1. Open https://t.me/{bot} and press Start\n  2. Send this message:  pair {code}\n\nWaiting up to 5 minutes...")
+    say(f"\n{channel.invite(code)}\n\nWaiting up to 5 minutes...")
     message, position = pair(channel, code)
     name = "".join(c if unicodedata.category(c)[0] != "C" else "?" for c in message.name)[:80]
     if not confirm(f"Let {name} approve actions? [y/N] "):
@@ -91,7 +96,7 @@ def connect_telegram(token: str, confirm: Callable[[str], bool], say: Callable[[
     if queue.lease(channel.account, "setup", 10) is not None:
         queue.advance(channel.account, "setup", position)
         queue.release(channel.account, "setup")
-    save_config(home, {"channel": "telegram", "token": token, "approver": message.user, "conversation": message.conversation})
+    save_config(home, {"channel": channel.name, "token": token, "approver": message.user, "conversation": message.conversation})
     try:
         channel.send(message.conversation, "Connected. Quoravolt will ask you here before risky actions run.")
     except ChannelError as error:
