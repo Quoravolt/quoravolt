@@ -83,11 +83,11 @@ def is_catastrophic(target: str) -> bool:
 
 
 class Inspector:
-    def __init__(self, rules: Rules, powershell: bool, depth: int = 0):
+    def __init__(self, rules: Rules, powershell: bool, depth: int = 0, folder: str = ""):
         self.rules, self.ps, self.depth = rules, powershell, depth
         self.found: set[str] = set()
         self.moved = False  # A `cd` elsewhere makes relative paths unreliable.
-        self.folder = ""    # Where the last `cd` went.
+        self.folder = folder  # Where the command runs, as far as we can follow `cd`.
         self.downloaded: set[str] = set()  # Words from download commands, to spot "save it, then run it".
 
     def text(self, text: str, powershell: bool | None = None) -> None:
@@ -95,7 +95,7 @@ class Inspector:
         if self.depth >= 5:
             self.found.add("shell.opaque")
             return
-        self.found |= inspect_shell(text, self.rules, self.ps if powershell is None else powershell, self.depth + 1)
+        self.found |= inspect_shell(text, self.rules, self.ps if powershell is None else powershell, self.depth + 1, self.folder)
 
     def nested(self, word: Word, powershell: bool = False) -> None:
         if word.dynamic:
@@ -155,6 +155,8 @@ class Inspector:
             return
         first, args = words[0], words[1:]
         if self.ps and first.text.startswith("$"):
+            if re.match(r"\$\{?env:CLAUDE_CONFIG_DIR\b", first.text, re.I):
+                self.found.add("guard.tamper")
             if args and args[0].text in ("=", "+="):
                 self.words(args[1:], command)
             elif called:
@@ -187,7 +189,9 @@ class Inspector:
                 self.nested(Word("", True, subs=[s for a in args for s in a.subs]))
         elif name in ("cd", "pushd", "chdir", "set-location", "sl"):
             self.moved = True
-            self.folder = args[-1].text if args else ""
+            target = args[-1].text if args else "~"
+            relative = self.folder and not re.match(r"[/\\~$]|[A-Za-z]:", target)
+            self.folder = f"{self.folder}/{target}" if relative else target
         elif name in ("su", "runuser"):
             for flag, value in zip(args, args[1:]):
                 if flag.text in ("-c", "--command"):
@@ -244,7 +248,12 @@ class Inspector:
             self.found.add("guard.tamper")
         # Setup chooses who may approve, so only a person may run it.
         words = [name] + [a.text.lower() for a in args]
-        if "init" in words and (name == "quoravolt" or "quoravolt" in words[:4] and "-m" in words):
+        if name not in QUIET and any(re.search(r"(?:^|[/\\]|^-m)quoravolt(?:\.exe)?$", a) and b in ("init", "install", "uninstall")
+                                     for a, b in zip(words, words[1:])):
+            self.found.add("guard.tamper")
+        # Ways to start another Claude Code without the user's hooks.
+        if name == "claude" and any(re.match(r"--(?:bare|settings|setting-sources|safe-mode)\b", w) or "disableallhooks" in w for w in words) \
+                or any(re.match(r"CLAUDE_CONFIG_DIR\b", w.text, re.I) for w in command.words) and name not in QUIET | READERS:
             self.found.add("guard.tamper")
         if any(re.search(r"/dev/(?:tcp|udp)/", a.text) for a in args) and name not in QUIET:
             self.found.add("shell.raw_socket")
@@ -561,7 +570,7 @@ class Inspector:
                     break
 
 
-def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int = 0) -> set[str]:
+def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int = 0, folder: str = "") -> set[str]:
     """Return the ids of every rule this command matches."""
     if len(text) > MAX_LENGTH or "\0" in text:
         return {"shell.unparsed"}
@@ -572,7 +581,7 @@ def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int 
         commands = parse_shell(text, powershell)
     except ParseError:
         return found | {"shell.unparsed"} | ({"guard.tamper"} if mentions_guard(text) else set())
-    inspector = Inspector(rules, powershell, depth)
+    inspector = Inspector(rules, powershell, depth, folder)
     for command in commands:
         inspector.command(command)
     names = {base_name(c.words[0]) for c in commands if c.words}

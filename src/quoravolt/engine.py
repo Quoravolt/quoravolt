@@ -27,7 +27,8 @@ WRITE_VERBS = {"delete", "remove", "drop", "create", "update", "insert", "write"
 class Action:
     """What an agent wants to do.
 
-    kind "bash", "powershell", "sql" and "web" use `text`; "read" and "write"
+    kind "bash", "powershell", "sql" and "web" use `text`, and a shell may give
+    its starting folder in args["cwd"]; "read" and "write"
     use `text` as the path, with new content in args["content"]; "tool" uses
     `text` as the tool's name and `args` as its arguments.
     """
@@ -115,13 +116,13 @@ def _match(action: Action, rules: Rules) -> dict[str, str]:
     if action.kind == "tool":
         return _tool(action, rules)
     if action.kind in ("bash", "powershell"):
-        found = inspect_shell(action.text, rules, action.kind == "powershell")
+        found = inspect_shell(action.text, rules, action.kind == "powershell", folder=str(action.args.get("cwd") or ""))
     elif action.kind == "sql":
         found = inspect_sql(action.text, rules.sql_dialect)
     elif action.kind == "web":
         found = inspect_url(action.text, rules)
     elif action.kind == "read":
-        found = {"files.secret"} if is_secret_file(action.text, rules) else set()
+        found = {"files.secret"} if is_secret_file(action.text, rules, glob=bool(re.search(r"[*?\[]", action.text))) else set()
     elif action.kind == "write":
         found = {"files.secret"} if is_secret_file(action.text, rules) else set()
         if is_guard_path(action.text):

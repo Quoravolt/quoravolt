@@ -2,7 +2,7 @@
 
 Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
 
-> **Early development.** The rule engine and Telegram approvals work today. Slack, the Claude Code hook and the MCP proxy are not built yet, so nothing is protected automatically.
+> **Early development.** The rule engine, Telegram approvals and the Claude Code hook are built. The hook is new and has had little real use. Slack and the MCP proxy are not built yet.
 
 The rules are ordinary code, not an AI model, so a prompt cannot talk them out of a decision.
 
@@ -75,10 +75,29 @@ How it behaves:
 - If a program crashes partway through an approved action, that action is never repeated by itself.
 - More than 50 actions in a minute, or an hourly total over your limit, pauses the agent and asks once.
 
+## Claude Code
+
+Needs Claude Code 2.1.295 or newer, and a chat connection from the section above.
+
+```bash
+quoravolt install claude-code            # everywhere on this computer
+quoravolt install claude-code --project  # only in the current folder
+```
+
+Then start a new Claude Code session.
+
+- **Before** each shell command, file read or write, content search, web fetch and MCP tool call, Quoravolt checks it. Safe calls go on to Claude Code's normal permission rules. Risky ones wait for your reply in chat. Blocked ones never run, and Claude is told why.
+- **After** each call, known secret formats are removed from the result before Claude sees it. Error text from a failed command, and anything you type yourself, cannot be cleaned.
+- If Quoravolt crashes or cannot start, the call is blocked.
+- Each check starts a small Python program, which adds roughly half a second before and after a call.
+
+`quoravolt uninstall claude-code` (with `--project` if you used it) takes it out again. If you removed Python or Quoravolt first and Claude Code now blocks everything, delete the entries containing `quoravolt` from the settings file that `install` printed.
+
 ## Limits
 
 Quoravolt is an extra layer, not a sandbox.
 
+- In Claude Code, only the kinds of calls listed above are checked.
 - It judges the command it is shown. It cannot see what a script, `npm test` or a compiled program does once it starts.
 - An agent with another way to reach your database or network can go around it.
 - It runs as you, on your computer. Its rules stop an agent from editing the approval file, but a hidden script could still do it.

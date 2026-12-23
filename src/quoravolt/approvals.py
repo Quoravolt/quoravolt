@@ -228,6 +228,12 @@ class Queue:
                 self._log(db, status, request_id, "")
             return bool(changed)
 
+    def finish_key(self, key: str, *, succeeded: bool) -> bool:
+        """Like finish(), for a caller that only knows the attempt's key. Unknown keys change nothing."""
+        with self.transaction() as db:
+            row = db.execute("SELECT id FROM requests WHERE request_key=?", (key,)).fetchone()
+        return bool(row) and self.finish(row["id"], succeeded=succeeded)
+
     def get(self, request_id: str) -> Request:
         """The current state, with anything overdue already expired."""
         with self.transaction() as db:

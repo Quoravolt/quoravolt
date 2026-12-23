@@ -1,4 +1,4 @@
-"""quoravolt init | test | check | scrub | rules"""
+"""quoravolt init | test | install | uninstall | check | scrub | rules"""
 from __future__ import annotations
 
 import argparse
@@ -6,8 +6,9 @@ import getpass
 import json
 import secrets
 import sys
+from pathlib import Path
 
-from . import __version__
+from . import __version__, claude_code
 from .engine import KINDS, Action, decide
 from .messenger import ChannelError
 from .rules import ALLOW, ASK, BLOCK, RULES, Rules, RulesError, load_rules
@@ -33,6 +34,11 @@ def main(argv: list[str] | None = None) -> int:
     init = commands.add_parser("init", help="connect the chat account that approves actions")
     init.add_argument("--channel", choices=["telegram"], required=True)
     commands.add_parser("test", help="send yourself a pretend approval request")
+    for name, text in (("install", "check everything an agent does from now on"), ("uninstall", "stop checking an agent")):
+        command = commands.add_parser(name, help=text)
+        command.add_argument("agent", choices=["claude-code"])
+        command.add_argument("--project", action="store_true", help="only in the current folder, not everywhere")
+    commands.add_parser("hook", help="used by Claude Code: handles one event from stdin")
     options = parser.parse_args(argv)
 
     for stream in (sys.stdin, sys.stdout, sys.stderr):
@@ -44,8 +50,12 @@ def main(argv: list[str] | None = None) -> int:
         if found:
             print("Removed: " + ", ".join(f"{n} {kind}" for kind, n in found.items()), file=sys.stderr)
         return 0
-    if options.command in ("init", "test"):
+    if options.command == "hook":
+        return claude_code.run(sys.stdin.read, print, lambda text: print(text, file=sys.stderr))
+    if options.command in ("init", "test", "install", "uninstall"):
         try:
+            if options.command in ("install", "uninstall"):
+                return install_command(options.command == "install", Path.cwd() if options.project else None)
             return init_command() if options.command == "init" else test_command()
         except (SetupError, ChannelError, RulesError) as error:
             print(f"Error: {error}", file=sys.stderr)
@@ -91,6 +101,18 @@ def init_command() -> int:
     print("Create a bot in Telegram: message @BotFather, send /newbot, and copy the token it gives you.")
     connect_telegram(getpass.getpass("Paste the token (it stays hidden): ").strip(), _yes)
     print("Saved. Try it now: quoravolt test")
+    return 0
+
+
+def install_command(add: bool, project: Path | None) -> int:
+    where = f"in {project}" if project else "everywhere on this computer"
+    if add:
+        path = claude_code.install(project)
+        print(f"Quoravolt now checks Claude Code {where}.\nChanged: {path}\n"
+              "Needs Claude Code 2.1.295 or newer. Start a new Claude Code session to be sure it is on.")
+        return 0
+    path, removed = claude_code.uninstall(project)
+    print(f"Quoravolt no longer checks Claude Code {where}.\nChanged: {path}" if removed else f"Nothing to remove from {path}")
     return 0
 
 

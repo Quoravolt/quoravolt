@@ -19,7 +19,8 @@ SECRET_PATHS = (".aws/credentials", ".docker/config.json", ".kube/config", ".con
                 ".claude/.credentials.json", "proc/self/environ", ".quoravolt/config.json")
 TEMPLATE = re.compile(r"\.(example|sample|template|dist|defaults?)$")
 GUARD = re.compile(
-    r"(?:^|[/\s'\"=(,])(?:\.quoravolt(?=$|[/\s'\"),])|quoravolt\.toml\b|\.claude/(?:settings(?:\.local)?\.json|hooks)\b)", re.I)
+    r"(?:^|[/\s'\"=(,])(?:\.quoravolt(?=$|[/\s'\"),])|quoravolt\.toml\b|\.claude/(?:settings(?:\.local)?\.json|hooks)\b)"
+    r"|/site-packages/quoravolt(?=$|/)", re.I)
 
 
 def clean_path(path: str) -> str:
