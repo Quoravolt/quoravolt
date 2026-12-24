@@ -101,6 +101,7 @@ Then start a new Claude Code session.
 - **Before** each shell command, file read or write, content search, web fetch and MCP tool call, Quoravolt checks it. Safe calls go on to Claude Code's normal permission rules. Risky ones wait for your reply in chat. Blocked ones never run, and Claude is told why.
 - **After** each call, known secret formats are removed from the result before Claude sees it. Error text from a failed command, and anything you type yourself, cannot be cleaned.
 - If Quoravolt crashes or cannot start, the call is blocked.
+- It also works in Claude Code's "bypass permissions" mode: in a hands-on test on Windows, blocking, approvals and secret removal all still worked. That mode turns off Claude Code's own prompts, so whatever Quoravolt allows runs straight away.
 - Each check starts a small Python program, which adds roughly 0.15 seconds before and after a call, or a little more when the command contains SQL.
 
 `quoravolt uninstall claude-code` (with `--project` if you used it) takes it out again. If you removed Python or Quoravolt first and Claude Code now blocks everything, delete the entries containing `quoravolt` from the settings file that `install` printed.
