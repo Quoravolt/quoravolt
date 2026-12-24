@@ -11,7 +11,7 @@ The rules are ordinary code, not an AI model, so a prompt cannot talk them out o
 Needs Python 3.11 or newer.
 
 ```bash
-git clone https://github.com/quoravolt/quoravolt
+git clone https://github.com/cosam123/quoravolt
 pip install ./quoravolt
 ```
 
