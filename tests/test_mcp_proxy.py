@@ -187,9 +187,9 @@ def program(tmp_path, monkeypatch):
     (tmp_path / "server.py").write_text(SERVER)
     process = subprocess.Popen([sys.executable, "-m", "quoravolt", "mcp", "--name", "shop", "--", sys.executable, str(tmp_path / "server.py")],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    yield process
-    process.kill()
-    process.communicate()
+    with process:  # Closes the pipes, including any a test has closed already.
+        yield process
+        process.kill()
 
 
 def ask(process, tool, **args):
