@@ -263,3 +263,22 @@ def test_install_needs_a_chat_connection_and_a_working_hook(computer, monkeypatc
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(computer / ".claude"))
     assert cli.main(["install", "claude-code"]) == 1
     assert not (computer / ".claude").exists()
+
+
+def test_ordinary_checks_do_not_load_slow_libraries(home):
+    """The hook starts around every tool call, so what it loads is a delay people feel."""
+    script = """if True:
+        import json, sys
+        from pathlib import Path
+        from quoravolt import claude_code, setup
+        setup.HOME = Path(sys.argv[1])
+        for name, tool, data in (("PreToolUse", "Bash", {"command": "npm test"}), ("PreToolUse", "Read", {"file_path": "a.py"}),
+                                 ("PostToolUse", "Bash", {"command": "npm test"})):
+            event = {"hook_event_name": name, "tool_name": tool, "tool_input": data, "tool_response": "ok",
+                     "session_id": "s", "tool_use_id": tool, "cwd": "/work/app"}
+            assert claude_code.run(lambda: json.dumps(event), print, print) == 0
+        print(sorted({"sqlglot", "asyncio", "http.client", "urllib.request", "subprocess", "argparse"} & set(sys.modules)))
+    """
+    setup.save_config(home, {"channel": "telegram", "token": "12345:" + "x" * 35, "approver": "telegram:1", "conversation": "telegram:1"})
+    result = subprocess.run([sys.executable, "-c", script, str(home)], capture_output=True, text=True)
+    assert (result.stdout.strip(), result.stderr) == ("[]", "")

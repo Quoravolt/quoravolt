@@ -1,11 +1,8 @@
 """A small Telegram bot client. Standard library only, and no public server needed."""
 from __future__ import annotations
 
-import http.client
 import json
 import re
-import urllib.error
-import urllib.request
 
 from .messenger import ChannelError, Message, TemporaryChannelError
 
@@ -25,6 +22,10 @@ class Telegram:
         return f"<Telegram {self.account}>"
 
     def call(self, method: str, params: dict | None = None, wait: float = 15):
+        import http.client  # Here because loading these is slow, and most checks send nothing.
+        import urllib.error
+        import urllib.request
+
         # Errors are rebuilt here because the originals can carry the URL, and so the token.
         request = urllib.request.Request(self._url + method, json.dumps(params or {}).encode(), {"Content-Type": "application/json"})
         try:

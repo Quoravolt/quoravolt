@@ -11,7 +11,6 @@ import json
 import os
 import re
 import secrets
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -106,6 +105,14 @@ def run(read: Callable[[], str], say: Callable[[str], None], complain: Callable[
     return BLOCKED
 
 
+def main() -> int:
+    """Handle the event on stdin."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    return run(sys.stdin.read, print, lambda text: print(text, file=sys.stderr))
+
+
 # --- installing -----------------------------------------------------------------------------------
 
 def settings_path(project: Path | None) -> Path:
@@ -177,6 +184,8 @@ def _save(path: Path, settings: dict) -> None:
 
 def _try_out() -> None:
     """Run the hook once as Claude Code will. A broken one would block every action."""
+    import subprocess  # Only needed here, and the hook should start fast.
+
     event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "echo hello"},
              "session_id": "install", "tool_use_id": secrets.token_hex(8), "cwd": str(Path.home())}
     try:

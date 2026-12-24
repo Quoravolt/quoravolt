@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
             print("Removed: " + ", ".join(f"{n} {kind}" for kind, n in found.items()), file=sys.stderr)
         return 0
     if options.command == "hook":
-        return claude_code.run(sys.stdin.read, print, lambda text: print(text, file=sys.stderr))
+        return claude_code.main()
     if options.command in ("init", "test", "install", "uninstall", "mcp"):
         try:
             if options.command == "mcp":

@@ -7,12 +7,9 @@ conversation cannot miss one.
 """
 from __future__ import annotations
 
-import http.client
 import json
 import re
 import time
-import urllib.error
-import urllib.request
 from urllib.parse import quote, urlencode
 
 from .messenger import ChannelError, Message, TemporaryChannelError
@@ -71,6 +68,10 @@ class Slack:
         return f"<Slack {self.account}>"
 
     def call(self, method: str, **params) -> dict:
+        import http.client  # Here because loading these is slow, and most checks send nothing.
+        import urllib.error
+        import urllib.request
+
         # Errors are rebuilt here so that nothing carrying the token can reach a log.
         request = urllib.request.Request(f"{self._base}/{method}", urlencode(params).encode(),
                                          {"Authorization": f"Bearer {self._token}"})
