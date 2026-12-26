@@ -2,7 +2,7 @@
 
 ## Report a problem privately
 
-Please do not open a public issue for a security problem. [Send a private report](https://github.com/cosam123/quoravolt/security/advisories/new) instead. You need a GitHub account, and only the maintainers can see it.
+Please do not open a public issue for a security problem. [Send a private report](https://github.com/quoravolt/quoravolt/security/advisories/new) instead. You need a GitHub account, and only the maintainers can see it.
 
 Include:
 
@@ -24,7 +24,7 @@ Quoravolt is an early project looked after by one person, so there is no guarant
 
 The README lists [known limits](README.md#limits), such as not seeing what a script does once it starts. Those are not security problems by themselves, but a way to make them worse is worth reporting.
 
-If a safe action is blocked or asks too often, a normal [issue](https://github.com/cosam123/quoravolt/issues) is fine.
+If a safe action is blocked or asks too often, a normal [issue](https://github.com/quoravolt/quoravolt/issues) is fine.
 
 ## Versions
 
