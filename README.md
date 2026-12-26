@@ -149,7 +149,7 @@ Quoravolt is an extra layer, not a sandbox.
 - An agent that can edit its own MCP settings can take the proxy out.
 - An agent with another way to reach your database or network can go around it.
 - It runs as you, on your computer. Its rules stop an agent from editing the approval file, but a hidden script could still do it.
-- A determined attacker may find a spelling the rules do not know. Please report any you find.
+- A determined attacker may find a spelling the rules do not know. Please [report any you find privately](SECURITY.md).
 
 Give agents limited database accounts and keep backups as well.
 
