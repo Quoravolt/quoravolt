@@ -12,6 +12,7 @@ from typing import Callable
 from .approvals import Queue
 from .gate import Gate
 from .messenger import Channel, ChannelError, Message, Messenger, TemporaryChannelError
+from .relay import Relay, new_token
 from .rules import Rules, load_rules
 from .slack import Slack
 from .telegram import Telegram
@@ -19,6 +20,7 @@ from .telegram import Telegram
 HOME = Path.home() / ".quoravolt"
 PAIR_SECONDS = 300
 CHANNELS = ("telegram", "slack")
+NEEDED = ("token", "approver", "conversation")
 
 
 class SetupError(RuntimeError):
@@ -41,17 +43,19 @@ def load_config(home: Path | None = None) -> dict:
     home = home or HOME
     try:
         config = json.loads((home / "config.json").read_text(encoding="utf-8"))
-        if config["channel"] not in CHANNELS or not all(
-                isinstance(config[k], str) and config[k] for k in ("token", "approver", "conversation")):
+        needed = NEEDED + ("url", "pass") * (config["channel"] == "relay")
+        if config["channel"] not in CHANNELS + ("relay",) or not all(isinstance(config[k], str) and config[k] for k in needed):
             raise ValueError
         return config
     except FileNotFoundError:
-        raise SetupError("Quoravolt is not connected yet. Run: quoravolt init --channel telegram (or slack)") from None
+        raise SetupError("Quoravolt is not connected yet. Run: quoravolt init") from None
     except (OSError, ValueError, KeyError, TypeError):
-        raise SetupError("The saved connection is damaged. Run: quoravolt init --channel telegram (or slack)") from None
+        raise SetupError("The saved connection is damaged. Run: quoravolt init") from None
 
 
 def open_channel(config: dict) -> Channel:
+    if config["channel"] == "relay":
+        return Relay(config["url"], config["token"], config["pass"])
     if config["channel"] == "slack":
         return Slack(config["token"], config["conversation"])
     return Telegram(config["token"])
@@ -82,14 +86,64 @@ def pair(channel: Channel, code: str, *, clock=time.monotonic, sleep=time.sleep)
     raise SetupError("No pairing message arrived in 5 minutes. Run the command again")
 
 
+def _printable(name: str) -> str:
+    return "".join(c if unicodedata.category(c)[0] != "C" else "?" for c in name)[:80]
+
+
+def connect_shared(url: str, confirm: Callable[[str], bool], say: Callable[[str], None] = print,
+                   open_link: Callable[[str], object] = lambda link: None, home: Path | None = None,
+                   *, clock=time.monotonic, sleep=time.sleep) -> None:
+    """Connect to the shared bot. Whoever opens the link becomes the approver, once confirmed here."""
+    home = home or HOME
+    relay = Relay(url, new_token())
+    say("Reaching the Quoravolt server. This can take a minute if it was asleep...")
+    link = relay.start()
+    finished = False
+    try:
+        say(f"\nOpen this link in Telegram and press Start:\n\n  {link}\n\nWaiting up to 5 minutes...")
+        open_link(link)
+        deadline, name = clock() + PAIR_SECONDS, None
+        while name is None and (left := deadline - clock()) > 0:
+            try:
+                name = relay.claimed(int(min(10, max(1, left))))
+            except TemporaryChannelError as error:
+                sleep(error.wait)
+        if name is None:
+            raise SetupError("Nobody pressed Start in 5 minutes. Run the command again")
+        if not confirm(f"Let {_printable(name)} approve actions? [y/N] "):
+            raise SetupError("Stopped. Nothing was saved")
+        relay.confirm()
+        try:
+            old = load_config(home)
+        except SetupError:
+            old = None
+        save_config(home, {"channel": relay.name, "url": relay.url, "token": relay._token, "pass": relay._pass,
+                           "approver": relay.account, "conversation": relay.account})
+        finished = True
+    finally:
+        if not finished:
+            _disconnect(relay)
+    if old and old["channel"] == "relay":
+        try:
+            _disconnect(open_channel(old))
+        except ChannelError:
+            pass  # The old address was unusable. The new connection is saved.
+
+
+def _disconnect(relay: Relay) -> None:
+    try:
+        relay.disconnect()
+    except ChannelError:
+        pass  # The person can still send /stop.
+
+
 def connect(channel: Channel, token: str, confirm: Callable[[str], bool], say: Callable[[str], None] = print,
             home: Path | None = None) -> None:
     home = home or HOME
     code = secrets.token_hex(4).upper()
     say(f"\n{channel.invite(code)}\n\nWaiting up to 5 minutes...")
     message, position = pair(channel, code)
-    name = "".join(c if unicodedata.category(c)[0] != "C" else "?" for c in message.name)[:80]
-    if not confirm(f"Let {name} approve actions? [y/N] "):
+    if not confirm(f"Let {_printable(message.name)} approve actions? [y/N] "):
         raise SetupError("Stopped. Nothing was saved")
     # Leave the pairing messages behind, so the first approval starts clean.
     queue = Queue(home / "queue.db")

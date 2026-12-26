@@ -70,7 +70,7 @@ class Messenger:
             return request
         if self.queue.mark_sent(request.id):
             try:
-                self._send(request.conversation, request_text(request, getattr(self.channel, "hint", "")))
+                self._send(request)
             except ChannelError as error:
                 self.queue.withdraw(request.id, str(error))
                 raise
@@ -106,10 +106,12 @@ class Messenger:
         # Saved after the answers. After a crash they are read again, which changes nothing.
         self.queue.advance(self.channel.account, owner, position)
 
-    def _send(self, conversation: str, text: str) -> None:
+    def _send(self, request: Request) -> None:
         for attempt in range(3):
             try:
-                return self.channel.send(conversation, text)
+                if hasattr(self.channel, "ask"):  # The shared bot writes the message itself, and adds buttons.
+                    return self.channel.ask(request, request.expires_at - self.queue.clock())
+                return self.channel.send(request.conversation, request_text(request, getattr(self.channel, "hint", "")))
             except TemporaryChannelError as error:
                 if attempt == 2:
                     raise

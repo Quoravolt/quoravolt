@@ -2,7 +2,7 @@
 
 Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
 
-> **Early development.** Telegram approvals and the Claude Code hook work, but have had little real use. The MCP proxy and `@guard` have only been tried with sample programs, and Slack has not been tried in a real workspace yet.
+> **Early development.** Telegram approvals through your own bot and the Claude Code hook work, but have had little real use. The shared Telegram bot has only been tested against a stand-in for Telegram. The MCP proxy and `@guard` have only been tried with sample programs, and Slack has not been tried in a real workspace yet.
 
 The rules are ordinary code, not an AI model, so a prompt cannot talk them out of a decision.
 
@@ -62,10 +62,20 @@ When an action needs a person, it waits in a local SQLite file with a short code
 
 Connect Telegram or Slack, one at a time. Connecting one replaces the other.
 
-**Telegram:**
+**Telegram, with the shared Quoravolt bot (not live yet):**
+
+1. Run `quoravolt init`. It opens the bot in Telegram.
+2. Press **Start**, then confirm your name in the terminal.
+3. Run `quoravolt test` to send yourself a pretend request.
+
+You answer with the **Approve** and **Deny** buttons, or by typing the reply. Send the bot `/stop` to disconnect all your computers.
+
+Requests pass through a small server run by the Quoravolt project, with known secret formats removed first. It passes the text on to Telegram without storing it. It does keep your Telegram user and chat number, a fingerprint of your computer's token, and each request's code and answer for about an hour after it expires. The server sleeps when unused, so the first request after a quiet spell can take a minute to arrive. Someone who broke into that server could read passing requests and approve ones that ask, but not ones your rules block. If that is not acceptable, use your own bot. The server's code is in [relay](relay).
+
+**Telegram, with your own bot:** nothing passes through a Quoravolt server.
 
 1. In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token. Use a new bot just for this.
-2. Run `quoravolt init --channel telegram` and follow the steps. Your token stays on this computer, in `.quoravolt` in your home folder.
+2. Run `quoravolt init --own-bot` and follow the steps. Your token stays on this computer, in `.quoravolt` in your home folder.
 3. Run `quoravolt test` to send yourself a pretend request.
 
 **Slack:** you create a private app in your own workspace. Some workspaces need an admin to allow it.
@@ -78,7 +88,7 @@ Connect Telegram or Slack, one at a time. Connecting one replaces the other.
 
 Reply in Slack as a new message, not in a thread. The app can only send messages and see its own direct messages. Quoravolt reads that chat every 3 seconds while a request is waiting.
 
-The request itself, with known secret formats removed, passes through Telegram's or Slack's servers.
+However you connect, the request itself, with known secret formats removed, passes through Telegram's or Slack's servers.
 
 How it behaves:
 

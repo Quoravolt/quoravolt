@@ -20,6 +20,7 @@ Quoravolt is an early project looked after by one person, so there is no guarant
 - A risky action that is allowed because it is spelled in an unusual way
 - An approval that works for the wrong person, a different action, or more than once
 - An action that runs after a refusal, a timeout or a crash
+- A way to answer someone else's request, or send messages as the bot, through the shared bot's [server](relay)
 - A secret in a known format that is not removed where the README says it is
 
 The README lists [known limits](README.md#limits), such as not seeing what a script does once it starts. Those are not security problems by themselves, but a way to make them worse is worth reporting.

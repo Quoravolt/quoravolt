@@ -22,7 +22,8 @@ quoravolt = "quoravolt.cli:main"
 path = "src/quoravolt/__init__.py"
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "examples", "README.md", "LICENSE", "quoravolt.example.toml"]
+include = ["src", "tests", "examples", "relay", "README.md", "LICENSE", "quoravolt.example.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["relay"]

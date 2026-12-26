@@ -1,0 +1,22 @@
+# Runs the shared bot's server (relay/) on Render. Only the bot's owner needs this.
+services:
+  - type: web
+    name: quoravolt-relay
+    runtime: python
+    region: frankfurt          # Cannot be changed after creation.
+    plan: free                 # Sleeps after 15 quiet minutes, and loses its files. Both are handled.
+    buildCommand: pip install .
+    startCommand: python relay/relay_server.py --host 0.0.0.0 --proxies 1
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - relay/relay_server.py
+        - src/**
+        - pyproject.toml
+        - render.yaml
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: QUORAVOLT_BOT_TOKEN
+        sync: false            # Render asks for it. Never write it here.

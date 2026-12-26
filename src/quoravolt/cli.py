@@ -12,9 +12,10 @@ from pathlib import Path
 from . import __version__, claude_code, mcp_proxy
 from .engine import KINDS, Action, decide
 from .messenger import ChannelError
+from .relay import SHARED_RELAY
 from .rules import ALLOW, ASK, BLOCK, RULES, Rules, RulesError, load_rules
 from .scrub import scrub
-from .setup import CHANNELS, SetupError, connect, load_config, open_gate
+from .setup import CHANNELS, SetupError, connect, connect_shared, load_config, open_gate
 from .slack import CREATE_APP, Slack
 from .telegram import Telegram
 
@@ -35,7 +36,9 @@ def main(argv: list[str] | None = None) -> int:
     clean.add_argument("--personal", action="store_true", help="also remove emails and card numbers")
     commands.add_parser("rules", help="list every rule and what it does by default")
     init = commands.add_parser("init", help="connect the chat account that approves actions")
-    init.add_argument("--channel", choices=CHANNELS, required=True)
+    init.add_argument("--channel", choices=CHANNELS, default="telegram")
+    init.add_argument("--own-bot", action="store_true", help="use a Telegram bot you create yourself, without the Quoravolt server")
+    init.add_argument("--relay", metavar="URL", help="use another Quoravolt server, for example one you run yourself")
     commands.add_parser("test", help="send yourself a pretend approval request")
     for name, text in (("install", "check everything an agent does from now on"), ("uninstall", "stop checking an agent")):
         command = commands.add_parser(name, help=text)
@@ -47,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     proxy.add_argument("--name", required=True, help="your name for this server. Tools become mcp__NAME__tool in your rules")
     proxy.add_argument("server", nargs="+", help="the command that starts the server")
     options = parser.parse_args(argv)
+    if options.command == "init" and options.relay and (options.own_bot or options.channel == "slack"):
+        parser.error("--relay cannot be combined with --own-bot or Slack")
 
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -65,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
                 return mcp_proxy.run(open_gate(), options.name, options.server)
             if options.command in ("install", "uninstall"):
                 return install_command(options.command == "install", Path.cwd() if options.project else None)
-            return init_command(options.channel) if options.command == "init" else test_command()
+            return init_command(options.channel, options.own_bot, options.relay) if options.command == "init" else test_command()
         except (SetupError, ChannelError, RulesError) as error:
             print(f"Error: {error}", file=sys.stderr)
             return 1
@@ -97,9 +102,12 @@ def _yes(question: str) -> bool:
     return input(question).strip().lower() in ("y", "yes")
 
 
-def init_command(channel: str) -> int:
+def init_command(channel: str, own_bot: bool = False, relay: str | None = None) -> int:
     if not sys.stdin.isatty():
         raise SetupError("Setup chooses who may approve actions, so a person has to run it in a terminal")
+    shared = channel == "telegram" and not own_bot
+    if shared and not (relay := relay or SHARED_RELAY):
+        raise SetupError("The shared Quoravolt bot is not live yet. Use your own bot for now: quoravolt init --own-bot")
     try:
         load_config()
     except SetupError:
@@ -107,6 +115,10 @@ def init_command(channel: str) -> int:
     else:
         if not _yes("Quoravolt is already connected. Replace that connection? [y/N] "):
             return 1
+    if shared:
+        connect_shared(relay, _yes, open_link=webbrowser.open)
+        print("Saved. Try it now: quoravolt test")
+        return 0
     if channel == "slack":
         print("Opening Slack in your browser to create a private app, already filled in:\n"
               "  1. Choose your workspace, then Next, then Create\n"
@@ -141,7 +153,7 @@ def test_command() -> int:
     if review.request is None:
         print(f"{review.outcome.upper()}  {review.decision.reason}")
         return EXIT[review.outcome]
-    print(f"Sent. Reply ok {review.request.code} or no {review.request.code} in the chat. Waiting up to 5 minutes...", flush=True)
+    print(f"Asking in your chat. Approve or refuse {review.request.code} there. Waiting up to 5 minutes...", flush=True)
     allowed = gate.permit(review, action)
     gate.done(review, succeeded=allowed)
     print("Approved. A real action would run now." if allowed else "Not approved. A real action would not run.")
