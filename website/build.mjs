@@ -1,6 +1,7 @@
 // node build.mjs            builds dist/ for publishing. Stops if the details have gaps.
 // The details come from details.json, or from the SITE_DETAILS setting when that file is not there.
 // node build.mjs --preview  builds anyway and highlights the gaps.
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 
 const here = (path) => new URL(path, import.meta.url);
@@ -26,7 +27,9 @@ const fill = (html) => html.replace(/\{\{(\w+)\}\}/g, (_, key) => {
   return values[key];
 });
 
-const layout = readFileSync(here("layout.html"), "utf8");
+// Browsers keep old copies of these files for hours, so their address changes whenever their contents do.
+const version = (path) => `${path}?v=${createHash("sha256").update(readFileSync(here(`public${path}`))).digest("hex").slice(0, 10)}`;
+const layout = readFileSync(here("layout.html"), "utf8").replace(/\/(style\.css|main\.js)(?=")/g, version);
 rmSync(here("dist"), { recursive: true, force: true });
 mkdirSync(here("dist"));
 cpSync(here("public"), here("dist"), { recursive: true });
