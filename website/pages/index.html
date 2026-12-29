@@ -1,0 +1,204 @@
+<!-- Quoravolt: your AI agent stops here first | Quoravolt checks what an AI agent is about to do, then allows it, asks you, or blocks it. Join the waitlist for the hosted version. | home -->
+<main id="main">
+  <section class="door" id="join">
+    <div class="spill" aria-hidden="true"></div>
+    <div class="floor" aria-hidden="true"></div>
+    <div class="beam" aria-hidden="true"></div>
+    <canvas class="light" aria-hidden="true"></canvas>
+    <div class="copy">
+      <h1>Your agent stops&nbsp;here first.</h1>
+      <p>Quoravolt checks what an AI agent is about to do, then allows it, asks you, or blocks it. Join the waitlist for Quoravolt Cloud, the hosted version we are planning.</p>
+      <form class="join" action="/api/waitlist" method="post" novalidate>
+        <label for="email-top">Work email</label>
+        <div class="row">
+          <input id="email-top" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@company.com" aria-describedby="note-top status-top" required>
+          <button>Join the waitlist</button>
+        </div>
+        <div class="trap" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+        <p class="status" id="status-top" role="alert"></p>
+        <p class="note" id="note-top">We email you about Quoravolt only. Leave whenever you like. See the <a href="/privacy">privacy policy</a>.</p>
+        <noscript><p class="note">This form needs JavaScript. You can also follow the project on GitHub.</p></noscript>
+      </form>
+      <a class="watch" href="#how">See how it works</a>
+    </div>
+  </section>
+
+  <section class="lit" id="how" aria-labelledby="how-title">
+    <h2 id="how-title">Every action gets one of three&nbsp;answers.</h2>
+    <div class="track">
+      <div class="stage">
+        <div class="clips">
+          <video class="clip" data-clip="allow" muted loop playsinline preload="none" poster="/film/allow.jpg" aria-label="Everyday commands stream through an open door of white light."><source src="/film/allow-tall.mp4" type="video/mp4" media="(max-width: 820px)"><source src="/film/allow.mp4" type="video/mp4"></video>
+          <video class="clip" data-clip="ask" muted loop playsinline preload="none" poster="/film/ask.jpg" aria-label="A force push stops at the door and an approval message counts down from five minutes."><source src="/film/ask-tall.mp4" type="video/mp4" media="(max-width: 820px)"><source src="/film/ask.mp4" type="video/mp4"></video>
+          <video class="clip" data-clip="block" muted loop playsinline preload="none" poster="/film/block.jpg" aria-label="Destructive commands hit the door of light and shatter into letters."><source src="/film/block-tall.mp4" type="video/mp4" media="(max-width: 820px)"><source src="/film/block.mp4" type="video/mp4"></video>
+        </div>
+        <div class="answers">
+          <div class="answer on"><h3>Allow</h3><div class="detail"><code>npm test</code><p>Everyday work goes straight through. You never hear about it.</p></div></div>
+          <div class="answer"><h3>Ask</h3><div class="detail"><code>git push --force</code><p>This can discard commits, so it waits. You get a message and decide.</p></div></div>
+          <div class="answer"><h3>Block</h3><div class="detail"><code>DROP TABLE customers</code><p>It never runs, and the agent is told why.</p></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="try" id="try" aria-labelledby="try-title">
+    <div class="head">
+      <h2 id="try-title">Send something at the&nbsp;door.</h2>
+      <p>Pick a command an agent might run. The answers were recorded from the real Quoravolt, and nothing runs on this page.</p>
+    </div>
+    <div class="picks" role="group" aria-label="Commands to try"></div>
+    <div class="gate">
+      <canvas class="sparks" aria-hidden="true"></canvas>
+      <div class="bar" aria-hidden="true"></div>
+      <div class="flying" aria-hidden="true"></div>
+      <div class="message" hidden>
+        <p><strong>Approval needed: 4F2A</strong></p>
+        <p class="why"></p>
+        <p>No reply in 5 minutes means no.</p>
+        <div class="choices"><button type="button" data-answer="ok">Approve</button><button type="button" data-answer="no">Deny</button></div>
+      </div>
+    </div>
+    <p class="verdict" role="status"></p>
+    <p class="fine">On your own computer, the question reaches you on Telegram or Slack. Your answer works once, for exactly the action shown.</p>
+    <noscript><p>This part needs JavaScript. You can see the same answers on GitHub.</p></noscript>
+  </section>
+
+  <section class="keys" aria-labelledby="keys-title">
+    <div class="head">
+      <h2 id="keys-title">The agent gets the file. Not&nbsp;the&nbsp;keys.</h2>
+      <p>In Claude Code and through MCP, known secret formats are replaced before the agent sees a result. A format Quoravolt does not know can still get through, so keep real keys away from agents too.</p>
+    </div>
+    <div class="wipe">
+      <pre class="raw" aria-label="The file as it is">STRIPE_SECRET_KEY=<b>sk_<wbr>live_<wbr>a1B2c3D4e5F6g7H8</b>
+NODE_ENV=production
+DATABASE_URL=postgres://app:<b>hunter2horse</b>@db/shop
+GITHUB_TOKEN=<b>gh<wbr>p_<wbr>k1L2m3N4o5P6q7R8s9T0</b>
+PORT=3000</pre>
+      <pre class="clean" aria-label="What the agent sees">STRIPE_SECRET_KEY=<b>[REDACTED:token]</b>
+NODE_ENV=production
+DATABASE_URL=postgres://app:<b>[REDACTED:password]</b>@db/shop
+GITHUB_TOKEN=<b>[REDACTED:token]</b>
+PORT=3000</pre>
+      <div class="bar" aria-hidden="true"></div>
+      <input type="range" min="0" max="100" value="58" step="0.5" aria-label="Slide the light across the file">
+    </div>
+    <p class="fine">Drag the light. These keys are made up.</p>
+  </section>
+
+  <section class="rules" aria-labelledby="rules-title">
+    <div class="head">
+      <h2 id="rules-title">35 rules. No model.</h2>
+      <p>The rules are ordinary code, so a prompt cannot talk them out of a decision. Read every one, and change most of them in a small text file.</p>
+    </div>
+    <ul>
+      <li class="block"><span>Drops a table, schema or database</span> <b>Block</b></li>
+      <li class="block"><span>Empties a whole table</span> <b>Block</b></li>
+      <li class="block"><span>Deletes every row: there is no real WHERE condition</span> <b>Block</b></li>
+      <li class="block"><span>Changes every row: there is no real WHERE condition</span> <b>Block</b></li>
+      <li class="ask"><span>Changes data or the database structure</span> <b>Ask</b></li>
+      <li class="ask"><span>Calls a database function that can act outside the query</span> <b>Ask</b></li>
+      <li class="ask"><span>This SQL could not be fully understood</span> <b>Ask</b></li>
+      <li class="block"><span>Recursively deletes a system, home or whole project folder</span> <b>Block</b></li>
+      <li class="block"><span>Overwrites or formats a disk</span> <b>Block</b></li>
+      <li class="block"><span>Fork bomb</span> <b>Block</b></li>
+      <li class="block"><span>Runs code straight from the internet</span> <b>Block</b></li>
+      <li class="block"><span>Opens a raw network connection from the shell</span> <b>Block</b></li>
+      <li class="ask"><span>Deletes files</span> <b>Ask</b></li>
+      <li class="ask"><span>Can discard commits or uncommitted work</span> <b>Ask</b></li>
+      <li class="ask"><span>Deletes or changes live infrastructure</span> <b>Ask</b></li>
+      <li class="ask"><span>Publishes a package or release</span> <b>Ask</b></li>
+      <li class="ask"><span>Affects the whole machine</span> <b>Ask</b></li>
+      <li class="ask"><span>Inline code that deletes files or starts other programs</span> <b>Ask</b></li>
+      <li class="ask"><span>Part of this command is hidden or only known when it runs</span> <b>Ask</b></li>
+      <li class="ask"><span>This command could not be fully understood</span> <b>Ask</b></li>
+      <li class="block"><span>Erases a whole data store</span> <b>Block</b></li>
+      <li class="ask"><span>Deletes records from a data store</span> <b>Ask</b></li>
+      <li class="block"><span>Touches a file that normally holds passwords or keys</span> <b>Block</b></li>
+      <li class="block"><span>Would save a redaction marker over the real value</span> <b>Block</b></li>
+      <li class="block"><span>Sends what looks like a secret or personal data in a URL</span> <b>Block</b></li>
+      <li class="ask"><span>Contacts a domain that is not on the allowed list</span> <b>Ask</b></li>
+      <li class="ask"><span>Sends data to another machine</span> <b>Ask</b></li>
+      <li class="ask"><span>This tool may change something and has no rule yet</span> <b>Ask</b></li>
+      <li class="ask"><span>Matched one of your tool rules</span> <b>Ask</b></li>
+      <li class="ask"><span>The amount is above your limit, or could not be read</span> <b>Ask</b></li>
+      <li class="ask"><span>Too many actions in one minute. This may be a runaway loop</span> <b>Ask</b></li>
+      <li class="ask"><span>The total for the last hour would go over your limit</span> <b>Ask</b></li>
+      <li class="block"><span>Paused by a limit until the waiting request is approved</span> <b>Block</b></li>
+      <li class="block"><span>Would change Quoravolt&#x27;s own files or the hooks that run it</span> <b>Block</b></li>
+      <li class="block"><span>Quoravolt hit an internal error, so the action was stopped</span> <b>Block</b></li>
+    </ul>
+  </section>
+
+  <section class="now" id="now">
+    <div class="head">
+      <h2>Use the <span class="whole">open-source</span> version&nbsp;today.</h2>
+      <p>It is free and early, and it runs on your own computer. You need Python 3.11 or newer.</p>
+    </div>
+    <ol class="steps">
+      <li><h3>Install it</h3><pre><code>git clone https://github.com/quoravolt/quoravolt
+pip install ./quoravolt</code></pre></li>
+      <li><h3>Connect your chat</h3><pre><code>quoravolt init</code></pre></li>
+      <li><h3>Put it in front of Claude Code</h3><pre><code>quoravolt install claude-code</code></pre></li>
+    </ol>
+    <h3 class="far">Honestly, how far along each part is</h3>
+    <dl>
+      <div><dt>Claude Code</dt><dd>Checks commands, files, web requests and tools before they run.</dd><dd>Works, with little real use so far</dd></div>
+      <div><dt>MCP servers</dt><dd>Sits in front of any local server your agent uses.</dd><dd>Tried with sample programs only</dd></div>
+      <div><dt>Python agents</dt><dd>Add one line above a function to guard it.</dd><dd>Tried with sample programs only</dd></div>
+      <div><dt>Telegram</dt><dd>Approve or deny from your phone.</dd><dd>Works, with little real use so far</dd></div>
+      <div><dt>Slack</dt><dd>Approve or deny in a direct message.</dd><dd>Not yet tried in a real workspace</dd></div>
+    </dl>
+    <a class="button" href="https://github.com/quoravolt/quoravolt#try-it">Read the guide on GitHub</a>
+  </section>
+
+  <section class="questions">
+    <h2>Questions</h2>
+    <div>
+      <details><summary>What am I joining the waitlist for?</summary><p>Quoravolt Cloud, a hosted version we are planning. It does not exist yet, and there is no date or price. We will email you when there is something to try.</p></details>
+      <details><summary>Does it make my agent safe?</summary><p>Safer, not safe. Quoravolt is an extra layer, not a sandbox. It judges the command it is shown, and cannot see what a script does once it starts. Keep backups, and give agents limited accounts.</p></details>
+      <details><summary>What happens to my secrets?</summary><p>Known secret formats are removed from approval messages. In Claude Code and through MCP, they are also removed from results before the agent sees them. A format it does not know can still get through.</p></details>
+      <details><summary>What do you do with my email?</summary><p>We keep it to contact you about Quoravolt. We do not sell it, and this site has no ads or trackers. The <a href="/privacy">privacy policy</a> has the details.</p></details>
+    </div>
+  </section>
+
+  <section class="last">
+    <h2>Be here when the door opens.</h2>
+    <form class="join" action="/api/waitlist" method="post" novalidate>
+      <label for="email-end">Work email</label>
+      <div class="row">
+        <input id="email-end" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@company.com" aria-describedby="note-end status-end" required>
+        <button>Join the waitlist</button>
+      </div>
+      <div class="trap" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <p class="status" id="status-end" role="alert"></p>
+      <p class="note" id="note-end">We email you about Quoravolt only. See the <a href="/privacy">privacy policy</a>.</p>
+    </form>
+  </section>
+</main>
+
+<dialog class="room" aria-labelledby="room-title">
+  <div class="inside">
+    <h2 id="room-title" tabindex="-1">You are on the waitlist.</h2>
+    <form class="more">
+      <p>We will email you when there is something to try. Two optional questions would help us build the right thing.</p>
+      <fieldset>
+        <legend>Which AI tools do you use?</legend>
+        <label><input type="checkbox" name="tools" value="Claude Code"><span>Claude Code</span></label>
+        <label><input type="checkbox" name="tools" value="Cursor"><span>Cursor</span></label>
+        <label><input type="checkbox" name="tools" value="Codex"><span>Codex</span></label>
+        <label><input type="checkbox" name="tools" value="GitHub Copilot"><span>GitHub Copilot</span></label>
+        <label><input type="checkbox" name="tools" value="MCP servers"><span>MCP servers</span></label>
+        <label><input type="checkbox" name="tools" value="Our own agents"><span>Our own agents</span></label>
+        <label><input type="checkbox" name="tools" value="Something else"><span>Something else</span></label>
+      </fieldset>
+      <label for="fear">What is your #1 fear with agents in production?</label>
+      <textarea id="fear" name="fear" rows="3" maxlength="1000"></textarea>
+      <p class="status" role="alert"></p>
+      <div class="row"><button>Send answers</button><button type="button" class="quiet" data-close>Skip</button></div>
+    </form>
+    <div class="done" hidden>
+      <p>Thank you. Your answers are saved.</p>
+      <button type="button" data-close>Back to the page</button>
+    </div>
+  </div>
+</dialog>
