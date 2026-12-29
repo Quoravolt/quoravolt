@@ -490,6 +490,23 @@ def test_made_up_addresses_are_ignored(world, proxies, sent, seen):
     connection.close()
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_uptime_monitors_can_check_health(world, method):
+    def check(path):
+        connection = http.client.HTTPConnection("127.0.0.1", world.server.server_port, timeout=5)
+        connection.request(method, path)
+        response = connection.getresponse()
+        body = response.read()
+        connection.close()
+        assert bool(body) is (method == "GET")
+        return response.status
+    assert check("/health") == 200 and check("/other") == 404
+    world.relay.stopping = True  # So that listening cannot refresh the time below.
+    world.listener.join(5)
+    world.relay.heard_at -= 200
+    assert check("/health") == 503
+
+
 def test_unknown_tokens_and_odd_updates(world):
     with pytest.raises(ChannelError, match="no longer connected"):
         Relay(world.url, new_token()).poll(0, 0)

@@ -446,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
         healthy = relay.clock() - relay.heard_at < 120
         self._send(200 if self.path == "/health" and healthy else 503 if self.path == "/health" else 404, {"ok": healthy})
 
+    do_HEAD = do_GET  # Uptime monitors ask this way. The same answer, without the body.
+
     def do_POST(self) -> None:
         try:
             length = self.headers.get("Content-Length") or ""
@@ -485,7 +487,8 @@ class Handler(BaseHTTPRequestHandler):
             if wait:
                 self.send_header("Retry-After", str(int(wait) + 1))
             self.end_headers()
-            self.wfile.write(data)
+            if self.command != "HEAD":
+                self.wfile.write(data)
         except OSError:
             pass  # They hung up. An unread answer stays in the inbox.
 
