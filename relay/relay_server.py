@@ -441,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/address":  # For checking --proxies: this should be the caller's own public address.
-            return self._send(200, {"address": self._address()})
+            return self._send(200, {"address": self._address(), "chain": self._forwarded()[-8:]})
         relay = self.server.relay
         healthy = relay.clock() - relay.heard_at < 120
         self._send(200 if self.path == "/health" and healthy else 503 if self.path == "/health" else 404, {"ok": healthy})
@@ -468,10 +468,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(503, {"error": "The server is busy"}, 5)
         self._send(200, answer)
 
+    def _forwarded(self) -> list[str]:
+        return [part.strip() for line in self.headers.get_all("X-Forwarded-For", []) for part in line.split(",")]
+
     def _address(self) -> str:
         """Who is calling. Each trusted proxy adds one address at the end; anything before those could be made up."""
-        forwarded = [part.strip() for line in self.headers.get_all("X-Forwarded-For", []) for part in line.split(",")]
-        proxies = self.server.proxies
+        forwarded, proxies = self._forwarded(), self.server.proxies
         return forwarded[-proxies] if 0 < proxies <= len(forwarded) else self.client_address[0]
 
     def _send(self, status: int, answer: dict, wait: float = 0) -> None:

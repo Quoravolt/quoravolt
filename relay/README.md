@@ -22,7 +22,7 @@ Only the owner of a shared Quoravolt bot runs this. It holds the bot's token and
    curl -H "X-Forwarded-For: 6.6.6.6" https://YOUR-SERVICE.onrender.com/address
    ```
 
-   Both should show your own public address. If they show another one, change the number after `--proxies` in `render.yaml`.
+   In both, `address` should be your own public address. If not, find yours in `chain`, count its place from the end, and put that number after `--proxies` in `render.yaml`.
 6. Try it: `quoravolt init --relay https://YOUR-SERVICE.onrender.com`
 
 To make it the default for everyone, set `SHARED_RELAY` in `src/quoravolt/relay.py`.

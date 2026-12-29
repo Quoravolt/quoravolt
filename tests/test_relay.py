@@ -486,7 +486,7 @@ def test_made_up_addresses_are_ignored(world, proxies, sent, seen):
     world.server.proxies = proxies
     connection = http.client.HTTPConnection("127.0.0.1", world.server.server_port, timeout=5)
     connection.request("GET", "/address", headers={"X-Forwarded-For": sent} if sent else {})
-    assert json.load(connection.getresponse()) == {"address": seen}
+    assert json.load(connection.getresponse()) == {"address": seen, "chain": sent.split(", ") if sent else []}
     connection.close()
 
 
@@ -516,6 +516,7 @@ def test_the_token_is_not_sent_after_a_redirect():
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             seen.append(self.path)
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(302)
             self.send_header("Location", f"http://127.0.0.1:{server.server_port}/elsewhere")
             self.end_headers()
