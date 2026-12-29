@@ -1,13 +1,19 @@
-// node build.mjs            builds dist/ for publishing. Stops if details.json has gaps.
+// node build.mjs            builds dist/ for publishing. Stops if the details have gaps.
+// The details come from details.json, or from the SITE_DETAILS setting when that file is not there.
 // node build.mjs --preview  builds anyway and highlights the gaps.
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 
 const here = (path) => new URL(path, import.meta.url);
 const preview = process.argv.includes("--preview");
-const details = JSON.parse(readFileSync(here("details.json"), "utf8"));
+const source = existsSync(here("details.json")) ? readFileSync(here("details.json"), "utf8") : process.env.SITE_DETAILS;
+if (!source) {
+  console.error("Not built. Add website/details.json, or put its contents in a SITE_DETAILS setting.");
+  process.exit(1);
+}
+const details = JSON.parse(source);
 const gaps = Object.keys(details).filter((key) => !details[key].trim());
 if (gaps.length && !preview) {
-  console.error(`Not built. Fill these in website/details.json first: ${gaps.join(", ")}`);
+  console.error(`Not built. Fill these in the site details first: ${gaps.join(", ")}`);
   process.exit(1);
 }
 

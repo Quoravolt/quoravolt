@@ -1,6 +1,7 @@
 // POST /api/waitlist   {email, website, policy} joins and returns a token.
 // PUT  /api/waitlist   {token, tools, fear}     adds the optional answers, once.
-// Needs a D1 database bound as DB, set up with schema.sql.
+// Saves to the waitlist table in Supabase, set up with schema.sql.
+// Needs SUPABASE_URL and SUPABASE_SECRET_KEY. The key opens the whole database, so it stays here on the server.
 
 const TOOLS = ["Claude Code", "Cursor", "Codex", "GitHub Copilot", "MCP servers", "Our own agents", "Something else"];
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>".]{2,}$/;
@@ -22,6 +23,14 @@ async function read(request) {
   }
 }
 
+async function supabase(env, method, query, row, prefer) {
+  const key = env.SUPABASE_SECRET_KEY;
+  const headers = { apikey: key, "Content-Type": "application/json", Prefer: prefer };
+  if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`; // Only the older service_role keys need this.
+  const response = await fetch(`${env.SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/waitlist?${query}`, { method, headers, body: JSON.stringify(row), signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(`Supabase answered ${response.status}`); // Its reply can repeat the email, so it is not logged.
+}
+
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 
 export async function onRequestPost({ request, env }) {
@@ -36,8 +45,7 @@ export async function onRequestPost({ request, env }) {
 
   try {
     // A repeat changes nothing and looks the same, so nobody can test who has signed up.
-    await env.DB.prepare("INSERT INTO waitlist (email, token, policy_version) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING")
-      .bind(email, token, text(body.policy).slice(0, 40)).run();
+    await supabase(env, "POST", "on_conflict=email", { email, token, policy_version: text(body.policy).slice(0, 40) }, "resolution=ignore-duplicates,return=minimal");
   } catch (error) {
     console.error("waitlist: could not save", error?.message); // Never the email itself.
     return reply(503, { error: "Your email was not saved. Try again in a minute." });
@@ -55,8 +63,7 @@ export async function onRequestPut({ request, env }) {
   if (fear.length > 1000) return reply(400, { error: "Keep your answer under 1,000 characters." });
 
   try {
-    await env.DB.prepare("UPDATE waitlist SET tools = ?, fear = ? WHERE token = ? AND tools IS NULL")
-      .bind(tools, fear, text(body.token)).run();
+    await supabase(env, "PATCH", `token=eq.${encodeURIComponent(text(body.token))}&tools=is.null`, { tools, fear }, "return=minimal");
   } catch (error) {
     console.error("waitlist: could not save answers", error?.message);
     return reply(503, { error: "Your answers were not saved. Try again in a minute." });

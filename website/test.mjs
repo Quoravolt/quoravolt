@@ -7,16 +7,33 @@ import { test } from "node:test";
 const file = (path) => readFileSync(new URL(path, import.meta.url));
 const api = await import(`data:text/javascript;base64,${file("functions/api/waitlist.js").toString("base64")}`);
 
+// A stand-in for Supabase that understands the two requests the function makes.
+const KEY = "sb_secret_test";
 function database() {
   const db = new DatabaseSync(":memory:");
-  db.exec(file("schema.sql").toString());
-  const DB = { prepare: (sql) => ({ bind: (...values) => ({ run: async () => db.prepare(sql).run(...values) }) }) };
-  return { DB, rows: () => db.prepare("SELECT email, tools, fear, policy_version FROM waitlist").all().map((row) => ({ ...row })) };
+  db.exec("CREATE TABLE waitlist (email TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, tools TEXT, fear TEXT, policy_version TEXT NOT NULL)");
+  globalThis.fetch = async (address, { method, headers, body }) => {
+    const url = new URL(address), row = JSON.parse(body);
+    assert.equal(url.origin + url.pathname, "https://project.supabase.co/rest/v1/waitlist");
+    if (headers.apikey !== KEY) return new Response("{}", { status: 401 });
+    if (method === "POST") {
+      assert.equal(url.searchParams.get("on_conflict"), "email");
+      assert.match(headers.Prefer, /resolution=ignore-duplicates/);
+      db.prepare("INSERT INTO waitlist (email, token, policy_version) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING").run(row.email, row.token, row.policy_version);
+    } else {
+      assert.equal(method, "PATCH");
+      assert.equal(url.searchParams.get("tools"), "is.null");
+      assert.deepEqual([...url.searchParams.keys()], ["token", "tools"]);
+      db.prepare("UPDATE waitlist SET tools = ?, fear = ? WHERE token = ? AND tools IS NULL").run(row.tools, row.fear, url.searchParams.get("token").replace(/^eq\./, ""));
+    }
+    return new Response(null, { status: method === "POST" ? 201 : 204 });
+  };
+  return { DB: { SUPABASE_URL: "https://project.supabase.co/", SUPABASE_SECRET_KEY: KEY }, rows: () => db.prepare("SELECT email, tools, fear, policy_version FROM waitlist").all().map((row) => ({ ...row })) };
 }
 
-async function send(DB, method, body, type = "application/json") {
+async function send(env, method, body, type = "application/json") {
   const request = new Request("https://example.com/api/waitlist", { method, headers: { "Content-Type": type }, body: typeof body === "string" ? body : JSON.stringify(body) });
-  const response = await (method === "POST" ? api.onRequestPost : api.onRequestPut)({ request, env: { DB } });
+  const response = await (method === "POST" ? api.onRequestPost : api.onRequestPut)({ request, env });
   return [response.status, await response.json()];
 }
 
@@ -57,7 +74,17 @@ test("quietly drops bots", async () => {
   assert.deepEqual(rows(), []);
 });
 
+test("a token cannot reach other rows", async () => {
+  const { DB, rows } = database();
+  await send(DB, "POST", { email: "a@b.com" });
+  await send(DB, "PUT", { token: "x&email=eq.a@b.com", tools: ["Cursor"], fear: "x" });
+  assert.equal(rows()[0].fear, null);
+});
+
 test("says so when saving fails", async () => {
-  assert.equal((await send(undefined, "POST", { email: "a@b.com" }))[0], 503);
-  assert.equal((await send(undefined, "PUT", { token: "t" }))[0], 503);
+  const { DB } = database();
+  for (const env of [{}, { ...DB, SUPABASE_SECRET_KEY: "wrong" }]) {
+    assert.equal((await send(env, "POST", { email: "a@b.com" }))[0], 503);
+    assert.equal((await send(env, "PUT", { token: "t" }))[0], 503);
+  }
 });
