@@ -7,15 +7,16 @@ import { test } from "node:test";
 const file = (path) => readFileSync(new URL(path, import.meta.url));
 const api = await import(`data:text/javascript;base64,${file("functions/api/waitlist.js").toString("base64")}`);
 
-// A stand-in for Supabase that understands the two requests the function makes.
+// A stand-in for Supabase that understands the requests the function makes.
 const KEY = "sb_secret_test";
 function database() {
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE TABLE waitlist (email TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, tools TEXT, fear TEXT, policy_version TEXT NOT NULL)");
   globalThis.fetch = async (address, { method, headers, body }) => {
-    const url = new URL(address), row = JSON.parse(body);
+    const url = new URL(address), row = body && JSON.parse(body);
     assert.equal(url.origin + url.pathname, "https://project.supabase.co/rest/v1/waitlist");
     if (headers.apikey !== KEY) return new Response("{}", { status: 401 });
+    if (method === "HEAD") return new Response(null, { status: 200 });
     if (method === "POST") {
       assert.equal(url.searchParams.get("on_conflict"), "email");
       assert.match(headers.Prefer, /resolution=ignore-duplicates/);
@@ -87,4 +88,13 @@ test("says so when saving fails", async () => {
     assert.equal((await send(env, "POST", { email: "a@b.com" }))[0], 503);
     assert.equal((await send(env, "PUT", { token: "t" }))[0], 503);
   }
+});
+
+test("the daily check says only whether the database answers", async () => {
+  const { DB } = database();
+  await send(DB, "POST", { email: "a@b.com" });
+  const check = async (env) => { const response = await api.onRequestGet({ env }); return [response.status, await response.json()]; };
+  assert.deepEqual(await check(DB), [200, { ok: true }]);
+  assert.deepEqual(await check({}), [503, { ok: false }]);
+  assert.deepEqual(await check({ ...DB, SUPABASE_SECRET_KEY: "wrong" }), [503, { ok: false }]);
 });

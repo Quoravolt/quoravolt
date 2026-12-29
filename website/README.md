@@ -26,7 +26,7 @@ Test the signup function with `node --test test.mjs`.
 3. Under variables and secrets, add these as secrets: `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (a secret key, never the publishable one) and `SITE_DETAILS` (the contents of `details.json`).
 4. Deploy, then join the waitlist on the live page and check that a row appears in Supabase.
 
-Supabase pauses free projects that go unused for about a week, and signups fail while it is paused.
+Supabase pauses free projects that go unused for about a week, and signups fail while it is paused. The [waitlist workflow](../.github/workflows/waitlist.yml) contacts the database once a day to prevent that, and fails if the database does not answer. GitHub turns the schedule off after 60 days without a commit; turn it back on under Actions.
 
 ## Changing the clips
 

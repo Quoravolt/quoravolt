@@ -1,5 +1,6 @@
 // POST /api/waitlist   {email, website, policy} joins and returns a token.
 // PUT  /api/waitlist   {token, tools, fear}     adds the optional answers, once.
+// GET  /api/waitlist   says whether the database answers. A daily check calls it, so the free project is not paused.
 // Saves to the waitlist table in Supabase, set up with schema.sql.
 // Needs SUPABASE_URL and SUPABASE_SECRET_KEY. The key opens the whole database, so it stays here on the server.
 
@@ -32,6 +33,16 @@ async function supabase(env, method, query, row, prefer) {
 }
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
+
+export async function onRequestGet({ env }) {
+  try {
+    await supabase(env, "HEAD", "select=joined_at&limit=1", undefined, "return=minimal"); // HEAD: the database runs the query but sends no rows back.
+  } catch (error) {
+    console.error("waitlist: database check failed", error?.message);
+    return reply(503, { ok: false });
+  }
+  return reply(200, { ok: true });
+}
 
 export async function onRequestPost({ request, env }) {
   const body = await read(request);

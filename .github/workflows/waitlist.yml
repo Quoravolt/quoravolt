@@ -1,0 +1,16 @@
+# Contacts the waitlist database once a day, so Supabase does not pause it. Fails if it does not answer.
+name: waitlist
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/waitlist.yml]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: curl --fail --silent --show-error --max-time 20 --retry 6 --retry-delay 30 --retry-all-errors https://quoravolt.in/api/waitlist
