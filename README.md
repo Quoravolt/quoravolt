@@ -1,4 +1,9 @@
-# Quoravolt
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo/quoravolt-logo-on-dark.svg">
+    <img src="brand/logo/quoravolt-logo-on-light.svg" alt="Quoravolt" width="320">
+  </picture>
+</h1>
 
 Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
 
