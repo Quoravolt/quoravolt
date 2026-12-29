@@ -2,7 +2,7 @@
 
 Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
 
-> **Early development.** Telegram approvals through your own bot and the Claude Code hook work, but have had little real use. The shared Telegram bot has only been tested against a stand-in for Telegram. The MCP proxy and `@guard` have only been tried with sample programs, and Slack has not been tried in a real workspace yet.
+> **Early development.** Telegram approvals through your own bot and the Claude Code hook work, but have had little real use. The shared Telegram bot is new, and has had only a first hands-on test. The MCP proxy and `@guard` have only been tried with sample programs, and Slack has not been tried in a real workspace yet.
 
 The rules are ordinary code, not an AI model, so a prompt cannot talk them out of a decision.
 
@@ -62,9 +62,9 @@ When an action needs a person, it waits in a local SQLite file with a short code
 
 Connect Telegram or Slack, one at a time. Connecting one replaces the other.
 
-**Telegram, with the shared Quoravolt bot (not live yet):**
+**Telegram, with the shared Quoravolt bot:**
 
-1. Run `quoravolt init`. It opens the bot in Telegram.
+1. Run `quoravolt init`. It opens [@QuoravoltBot](https://t.me/QuoravoltBot) in Telegram.
 2. Press **Start**, then confirm your name in the terminal.
 3. Run `quoravolt test` to send yourself a pretend request.
 

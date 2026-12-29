@@ -25,7 +25,7 @@ Only the owner of a shared Quoravolt bot runs this. It holds the bot's token and
    In both, `address` should be your own public address. If not, find yours in `chain`, count its place from the end, and put that number after `--proxies` in `render.yaml`.
 6. Try it: `quoravolt init --relay https://YOUR-SERVICE.onrender.com`
 
-To make it the default for everyone, set `SHARED_RELAY` in `src/quoravolt/relay.py`.
+The default server for everyone is `SHARED_RELAY` in `src/quoravolt/relay.py`.
 
 While a new version replaces the old one, approvals may fail for a minute or two. Actions waiting then do not run.
 

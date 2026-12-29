@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .approvals import Request
 from .messenger import ChannelError, Message, TemporaryChannelError
 
-SHARED_RELAY = ""  # The official server's address. Empty until it is live.
+SHARED_RELAY = "https://quoravolt-relay.onrender.com"  # The official server.
 TOKEN = re.compile(r"qvr_[A-Za-z0-9_-]{43}")
 
 
