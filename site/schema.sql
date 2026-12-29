@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS waitlist (
+  email     TEXT PRIMARY KEY,
+  tools     TEXT NOT NULL,
+  fear      TEXT NOT NULL,
+  joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

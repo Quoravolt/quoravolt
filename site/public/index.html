@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quoravolt: a firewall for AI agents</title>
+<meta name="description" content="Checks what your AI agent is about to do. Destructive commands are blocked, and risky ones wait for your OK on Telegram or Slack.">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="Quoravolt: a firewall for AI agents">
+<meta property="og:description" content="Destructive commands are blocked. Risky ones wait for your OK.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://quoravolt.in/">
+<meta property="og:image" content="https://quoravolt.in/demo-still.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="style.css">
+<script src="waitlist.js" defer></script>
+</head>
+<body>
+<main>
+  <section class="machine">
+    <header>
+      <img src="quoravolt-white.svg" alt="" width="36" height="36">
+      <span>Quoravolt</span>
+      <a href="https://github.com/quoravolt/quoravolt">View on GitHub</a>
+    </header>
+    <h1><code>rm -rf /</code> stops here.</h1>
+    <p class="lead">Quoravolt is a firewall for Claude Code, MCP servers and Python agents. It checks what an agent is about to do before it happens, using fixed rules instead of an AI model.</p>
+    <figure>
+      <picture>
+        <source srcset="demo-tall-still.png" media="(prefers-reduced-motion: reduce) and (max-width: 600px)" width="600" height="1120">
+        <source srcset="demo-still.png" media="(prefers-reduced-motion: reduce)">
+        <source srcset="demo-tall.gif" media="(max-width: 600px)" width="600" height="1120">
+        <img src="demo.gif" width="1200" height="560" alt="A terminal beside a Telegram chat. In the terminal, Quoravolt blocks rm -rf / and DROP TABLE customers, then a test refund asks for approval. The request arrives in Telegram with Approve and Deny buttons, and is approved.">
+      </picture>
+      <figcaption>Recreated from Quoravolt's real output. The refund is a built-in test, so no money moves.</figcaption>
+    </figure>
+    <dl>
+      <div><dt>Allow</dt><dd><code>npm test</code> runs as usual.</dd></div>
+      <div><dt>Ask</dt><dd><code>git push --force</code> waits for your OK in chat.</dd></div>
+      <div><dt>Block</dt><dd><code>DROP TABLE customers</code> never runs.</dd></div>
+    </dl>
+  </section>
+
+  <section class="person" id="waitlist">
+    <form action="/api/waitlist" method="post">
+      <h2>Join the Quoravolt Cloud waitlist</h2>
+      <p>The open-source version is free to use today. Cloud is the hosted version we are planning. Tell us what it should protect you from.</p>
+
+      <label for="email">Work email</label>
+      <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
+
+      <fieldset>
+        <legend>AI tools you use</legend>
+        <label><input type="checkbox" name="tools" value="Claude Code"><span>Claude Code</span></label>
+        <label><input type="checkbox" name="tools" value="Cursor"><span>Cursor</span></label>
+        <label><input type="checkbox" name="tools" value="Codex"><span>Codex</span></label>
+        <label><input type="checkbox" name="tools" value="GitHub Copilot"><span>GitHub Copilot</span></label>
+        <label><input type="checkbox" name="tools" value="MCP servers"><span>MCP servers</span></label>
+        <label><input type="checkbox" name="tools" value="Our own agents"><span>Our own agents</span></label>
+        <label><input type="checkbox" name="tools" value="Something else"><span>Something else</span></label>
+      </fieldset>
+
+      <label for="fear">Your #1 fear with agents in production</label>
+      <textarea id="fear" name="fear" rows="3" maxlength="1000" required></textarea>
+
+      <div class="trap" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+
+      <button>Join the waitlist</button>
+      <p class="status" role="status"></p>
+      <p class="small">We use your answers only to plan Quoravolt and to contact you about it. <a href="/privacy">Read the privacy policy</a>.</p>
+      <noscript><p>This form needs JavaScript. You can also follow the project on <a href="https://github.com/quoravolt/quoravolt">GitHub</a>.</p></noscript>
+    </form>
+    <div class="joined" tabindex="-1" hidden>
+      <h2>You are on the waitlist</h2>
+      <p>We will email you when there is something to try. Until then, the open-source version is ready to install.</p>
+      <a class="button" href="https://github.com/quoravolt/quoravolt#try-it">Install from GitHub</a>
+    </div>
+  </section>
+</main>
+</body>
+</html>

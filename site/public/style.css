@@ -1,0 +1,77 @@
+/* Two sides, like the product: the machine is black and monospaced, the person deciding is white.
+   The corner cut runs at the same 45 degrees as the tail of the logo. */
+:root {
+  --mono: "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --cut: clamp(56px, 11vw, 168px);
+  --edge: clamp(20px, 3.6vw, 56px);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: #000; -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 400 1rem/1.5 var(--sans); }
+h1, h2, p, dl, dd, figure { margin: 0; }
+code { font-family: var(--mono); }
+a { color: inherit; text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+body:not(.policy) main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 33vw, 520px); min-height: 100vh; }
+
+.machine { background: #000; color: #fff; padding: 28px var(--edge) 48px; display: flex; flex-direction: column; gap: 28px; }
+.machine header { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 1.125rem; }
+.machine header a { margin-left: auto; font-weight: 400; font-size: 1rem; }
+h1 { font: 700 clamp(2rem, 4.5vw, 4.5rem)/1.05 var(--mono); letter-spacing: -.045em; margin-top: auto; padding-top: 12px; text-wrap: balance; }
+h1 code { white-space: nowrap; }
+.lead { max-width: 60ch; font-size: 1.125rem; color: #d6d6d6; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid #4a4a4a; }
+figcaption { margin-top: 10px; font-size: .875rem; color: #a6a6a6; }
+dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: auto; }
+dt { font-weight: 700; }
+dd { color: #d6d6d6; }
+dd code { color: #fff; font-size: .9em; }
+
+.person { background: #fff; color: #000; padding: clamp(32px, 7vh, 88px) var(--edge) calc(var(--cut) + 16px);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); }
+h2 { font-size: clamp(1.6rem, 2.2vw, 2.1rem); line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+h2 + p { margin: 14px 0 28px; }
+form > label, legend { display: block; font-weight: 600; margin-bottom: 8px; padding: 0; }
+input[type=email], textarea { display: block; width: 100%; margin-bottom: 24px; padding: 12px 14px; border: 2px solid #000; border-radius: 0;
+  background: #fff; color: #000; font: inherit; }
+textarea { resize: vertical; }
+fieldset { border: 0; margin: 0 0 24px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+fieldset label { position: relative; cursor: pointer; }
+fieldset input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+fieldset span { display: block; padding: 9px 13px; border: 1px solid #000; transition: background-color .12s, color .12s; }
+fieldset input:checked + span { background: #000; color: #fff; }
+fieldset input:focus-visible + span { outline: 3px solid #000; outline-offset: 3px; }
+button, .button { display: inline-block; width: 100%; padding: 15px 20px; border: 2px solid #000; border-radius: 0; background: #000; color: #fff;
+  font: 600 1.0625rem/1.2 var(--sans); text-align: center; text-decoration: none; cursor: pointer; transition: background-color .12s, color .12s; }
+button:hover, .button:hover { background: #fff; color: #000; }
+button:focus-visible, .button:focus-visible { outline-color: #000; }
+button:disabled { background: #fff; color: #000; cursor: wait; }
+.status:not(:empty) { margin-top: 14px; padding-left: 12px; border-left: 4px solid #000; font-weight: 600; }
+.small { margin-top: 14px; font-size: .875rem; color: #444; }
+.trap { position: absolute; left: -9999px; }
+.joined:focus { outline: none; }
+
+.policy { min-height: 100vh; background: #fff; color: #000; }
+.policy header { background: #000; color: #fff; padding: 28px var(--edge); }
+.policy header a { display: inline-flex; align-items: center; gap: 12px; font-weight: 600; font-size: 1.125rem; text-decoration: none; }
+.policy main { max-width: calc(68ch + 2 * var(--edge)); padding: 8px var(--edge) 72px; font-size: 1.0625rem; line-height: 1.6; }
+.policy h1 { margin: 32px 0 12px; padding: 0; font-size: clamp(2rem, 4.5vw, 3rem); }
+.policy h2 { margin: 36px 0 8px; font-size: 1.3rem; }
+.policy h2 + p { margin: 0; }
+.policy p + p { margin-top: 12px; }
+.policy ul { margin: 0 0 12px; padding-left: 1.2em; }
+.policy mark { background: #000; color: #fff; padding: 1px 6px; }
+
+@media (max-width: 960px) {
+  body:not(.policy) main { grid-template-columns: minmax(0, 1fr); }
+  .machine { padding-bottom: 40px; }
+  h1 { font-size: clamp(2rem, 9.4vw, 4.25rem); }
+  .person { padding-top: calc(var(--cut) + 12px); padding-bottom: 48px; clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
+}
+@media (max-width: 600px) {
+  dl { grid-template-columns: 1fr; gap: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
