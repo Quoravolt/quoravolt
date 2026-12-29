@@ -5,13 +5,19 @@
   </picture>
 </h1>
 
-Checks what an AI agent is about to do, before it happens: **allow** it, **ask** a person, or **block** it.
+**A deterministic pre-execution firewall for Claude Code, MCP servers and Python agents.** It blocks destructive shell and SQL commands, keeps agents out of `.env` files, removes known secret formats from tool results, and holds risky actions until you approve them on Telegram or Slack with a one-time code.
 
-> **Early development.** Telegram approvals through your own bot and the Claude Code hook work, but have had little real use. The shared Telegram bot is new, and has had only a first hands-on test. The MCP proxy and `@guard` have only been tried with sample programs, and Slack has not been tried in a real workspace yet.
+**[Join the Quoravolt Cloud waitlist](https://quoravolt.in)**
 
 The rules are ordinary code, not an AI model, so a prompt cannot talk them out of a decision.
 
+> Quoravolt is an early release. See [what has been tested](#what-has-been-tested) and [its limits](#limits).
+
 ## Try it
+
+![A terminal beside a Telegram chat. Quoravolt blocks rm -rf / and DROP TABLE customers, then sends a test refund to Telegram, where it is approved.](site/public/demo.gif)
+
+*Recreated from Quoravolt's real output. `rm -rf /` and `DROP TABLE` are blocked outright. Only actions that need a decision reach your chat.*
 
 Needs Python 3.11 or newer.
 
@@ -154,6 +160,12 @@ def create_refund(customer: str, amount: float): ...
 ```
 
 Each call is checked first, and waits if it needs approval. If it is refused, the function does not run and `NotAllowed` is raised with a reason you can show the agent. It works on `async` functions too. Your `[[tool]]` rules match the function's name, or the one you set with `@guard(name="...")`. Results are returned as they are, with nothing removed.
+
+## What has been tested
+
+- **Tried by hand, with little everyday use so far:** the Claude Code hook, and Telegram approvals through your own bot or the shared one.
+- **Tried only with sample programs:** the MCP proxy and `@guard`.
+- **Not yet tried in a real workspace:** Slack. It has automated tests only.
 
 ## Limits
 

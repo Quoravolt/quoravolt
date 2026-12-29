@@ -11,6 +11,7 @@ quoravolt.toml
 
 # Internal launch notes, not for the public repository.
 /PLAN.md
+/LAUNCH.md
 
 # The shared bot server's working notes.
 relay.db*

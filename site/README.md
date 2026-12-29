@@ -6,7 +6,7 @@
 
 First, fill in anything still highlighted in [public/privacy.html](public/privacy.html), and remove the `<mark>` tags around it. Then, in the Cloudflare dashboard:
 
-1. **Create the database.** Make a D1 database called `quoravolt-waitlist`, open its console and run [schema.sql](schema.sql).
+1. **Create the database.** Make a D1 database called `quoravolt`, open its console and run [schema.sql](schema.sql).
 2. **Create the site.** Make a Pages project from the GitHub repository. Set the root directory to `site`, set the build command to `node check.mjs`, and set the output directory to `public`.
 3. **Connect them.** In the project's settings, add a D1 binding named `DB` that points at the database. Redeploy so it takes effect.
 4. **Add the domain.** Under custom domains, add `quoravolt.in`.
