@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from .approvals import Queue
+from .command import command
 from .gate import Gate
 from .messenger import Channel, ChannelError, Message, Messenger, TemporaryChannelError
 from .relay import Relay, new_token
@@ -48,9 +49,9 @@ def load_config(home: Path | None = None) -> dict:
             raise ValueError
         return config
     except FileNotFoundError:
-        raise SetupError("Quoravolt is not connected yet. Run: quoravolt init") from None
+        raise SetupError(f"Quoravolt is not connected yet. Run: {command('init')}") from None
     except (OSError, ValueError, KeyError, TypeError):
-        raise SetupError("The saved connection is damaged. Run: quoravolt init") from None
+        raise SetupError(f"The saved connection is damaged. Run: {command('init')}") from None
 
 
 def open_channel(config: dict) -> Channel:

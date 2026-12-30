@@ -10,6 +10,7 @@ import webbrowser
 from pathlib import Path
 
 from . import __version__, claude_code, mcp_proxy
+from .command import command as how_to_run
 from .engine import KINDS, Action, decide
 from .messenger import ChannelError
 from .relay import SHARED_RELAY
@@ -25,7 +26,7 @@ EXIT = {ALLOW: 0, ASK: 10, BLOCK: 20}  # argparse already uses 2 for wrong usage
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="quoravolt", description="Check what an AI agent is about to do.")
     parser.add_argument("--version", action="version", version=__version__)
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command")
     check = commands.add_parser("check", help="show what would happen to an action, without running it")
     check.add_argument("text", help='the command, SQL, path, URL or tool name, or "-" to read it from stdin')
     check.add_argument("--kind", choices=KINDS, default="bash")
@@ -50,6 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     proxy.add_argument("--name", required=True, help="your name for this server. Tools become mcp__NAME__tool in your rules")
     proxy.add_argument("server", nargs="+", help="the command that starts the server")
     options = parser.parse_args(argv)
+    if options.command is None:
+        parser.print_help()
+        print(f"\nStart with: {how_to_run('init')}")
+        return 2
     if options.command == "init" and options.relay and (options.own_bot or options.channel == "slack"):
         parser.error("--relay cannot be combined with --own-bot or Slack")
 
@@ -107,7 +112,7 @@ def init_command(channel: str, own_bot: bool = False, relay: str | None = None) 
         raise SetupError("Setup chooses who may approve actions, so a person has to run it in a terminal")
     shared = channel == "telegram" and not own_bot
     if shared and not (relay := relay or SHARED_RELAY):
-        raise SetupError("The shared Quoravolt bot is not live yet. Use your own bot for now: quoravolt init --own-bot")
+        raise SetupError(f"The shared Quoravolt bot is not live yet. Use your own bot for now: {how_to_run('init --own-bot')}")
     try:
         load_config()
     except SetupError:
@@ -117,7 +122,7 @@ def init_command(channel: str, own_bot: bool = False, relay: str | None = None) 
             return 1
     if shared:
         connect_shared(relay, _yes, open_link=webbrowser.open)
-        print("Saved. Try it now: quoravolt test")
+        print(f"Saved. Try it now: {how_to_run('test')}")
         return 0
     if channel == "slack":
         print("Opening Slack in your browser to create a private app, already filled in:\n"
@@ -130,7 +135,7 @@ def init_command(channel: str, own_bot: bool = False, relay: str | None = None) 
         print("Create a bot in Telegram: message @BotFather, send /newbot, and copy the token it gives you.")
     token = getpass.getpass("Paste the token (it stays hidden): ").strip()
     connect(Slack(token) if channel == "slack" else Telegram(token), token, _yes)
-    print("Saved. Try it now: quoravolt test")
+    print(f"Saved. Try it now: {how_to_run('test')}")
     return 0
 
 

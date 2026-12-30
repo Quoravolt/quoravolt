@@ -21,11 +21,23 @@ The rules are ordinary code, not an AI model, so a prompt cannot talk them out o
 
 Needs Python 3.11 or newer, and [Git](https://git-scm.com/downloads).
 
-```bash
-python -m pip install "git+https://github.com/quoravolt/quoravolt"
+**Windows:**
+
+```powershell
+py -m pip install "git+https://github.com/quoravolt/quoravolt"
+py -m quoravolt check "npm test"
 ```
 
-If your terminal cannot find `quoravolt` afterwards, which is common on Windows, type `python -m quoravolt` in its place. If `python` is not found on macOS or Linux, use `python3`.
+On Windows, type `py -m quoravolt` wherever this page says `quoravolt`. The short form only works if Python's `Scripts` folder is on your `PATH`, and plain `python` may open the Microsoft Store instead. Keep the `-m`: without it, Python looks for a file called `quoravolt`.
+
+**macOS and Linux:**
+
+```bash
+python3 -m pip install "git+https://github.com/quoravolt/quoravolt"
+quoravolt check "npm test"
+```
+
+If `quoravolt` is not found, use `python3 -m quoravolt`.
 
 `check` only reports a decision. It never runs the command.
 
@@ -154,13 +166,14 @@ Any MCP client that starts local (stdio) servers can use Quoravolt. Put it in fr
 }
 ```
 
+- On Windows, if plain `quoravolt` does not work in your terminal, use `"command": "py"` and start `args` with `"-m", "quoravolt", "mcp"`.
 - The agent sees the same tools. Risky calls wait for your reply, and known secret formats are removed from results.
 - In your rules, the tools are called `mcp__stripe__create_refund` and so on, using the name you gave.
 - Some clients give up on a call after a minute or so. If that happens, the request is withdrawn and does not run.
 - Only that server's tools and local files it reads are checked, not the client's own shell or file tools. Servers reached by web address are not supported.
 - In Claude Code, use either this or the hook, or you will be asked twice.
 
-The [examples](examples) folder has a pretend shop server, ready to open in Claude Code.
+The [examples](examples) folder has a pretend shop server, ready to open in Claude Code. If plain `python` does not work on your computer, change it to `py` (Windows) or `python3` in both places in `examples/.mcp.json`.
 
 ## Python agents
 

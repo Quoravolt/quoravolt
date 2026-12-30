@@ -9,6 +9,7 @@ import time
 from urllib.parse import urlsplit
 
 from .approvals import Request
+from .command import command
 from .messenger import ChannelError, Message, TemporaryChannelError
 
 SHARED_RELAY = "https://quoravolt-relay.onrender.com"  # The official server.
@@ -33,9 +34,9 @@ class Relay:
         if not usable or parts.username or parts.query or parts.fragment:
             raise ChannelError("The server address must start with https://")
         if not TOKEN.fullmatch(token):
-            raise ChannelError("The saved connection is damaged. Run: quoravolt init")
+            raise ChannelError(f"The saved connection is damaged. Run: {command('init')}")
         if not re.fullmatch(r"[A-Za-z0-9_=.-]{0,1000}", signed):
-            raise ChannelError("The saved connection is damaged. Run: quoravolt init")
+            raise ChannelError(f"The saved connection is damaged. Run: {command('init')}")
         self.url, self._token, self._pass = url.rstrip("/"), token, signed
         # The server carries answers only from the person who was confirmed, so one name covers both.
         self.account = "relay:" + hashlib.sha256(token.encode()).hexdigest()[:16]
@@ -81,7 +82,7 @@ class Relay:
     @staticmethod
     def _error(error) -> ChannelError:
         if error.code == 401:
-            return ChannelError("This computer is no longer connected. Run: quoravolt init")
+            return ChannelError(f"This computer is no longer connected. Run: {command('init')}")
         if error.code == 429 or error.code >= 500:
             wait = error.headers.get("Retry-After") or ""
             return TemporaryChannelError(f"The Quoravolt server is busy ({error.code})", wait=int(wait) if re.fullmatch("[0-9]{1,6}", wait) else 5)
