@@ -19,12 +19,13 @@ The rules are ordinary code, not an AI model, so a prompt cannot talk them out o
 
 *Recreated from Quoravolt's real output. `rm -rf /` and `DROP TABLE` are blocked outright. Only actions that need a decision reach your chat.*
 
-Needs Python 3.11 or newer.
+Needs Python 3.11 or newer, and [Git](https://git-scm.com/downloads).
 
 ```bash
-git clone https://github.com/quoravolt/quoravolt
-pip install ./quoravolt
+python -m pip install "git+https://github.com/quoravolt/quoravolt"
 ```
+
+If your terminal cannot find `quoravolt` afterwards, which is common on Windows, type `python -m quoravolt` in its place. If `python` is not found on macOS or Linux, use `python3`.
 
 `check` only reports a decision. It never runs the command.
 
@@ -39,7 +40,7 @@ $ quoravolt check "psql -c 'DROP TABLE customers'"
 BLOCK  Drops a table, schema or database  [sql.drop]
 ```
 
-Use `--kind` for PowerShell, SQL, file reads and writes, URLs and tools:
+Use `--kind` for PowerShell, SQL, file reads and writes, URLs and tools. The second example needs [quoravolt.example.toml](quoravolt.example.toml) saved in your current folder:
 
 ```bash
 quoravolt check --kind sql "DELETE FROM users"
@@ -119,6 +120,17 @@ quoravolt install claude-code --project  # only in the current folder
 
 Then start a new Claude Code session.
 
+### Check that it works
+
+Make an empty folder outside any Git project, and add a file called `.env` containing `TEST=not-a-secret`. Open a new Claude Code session there and ask Claude to:
+
+1. **Read `.env`.** It should be blocked, and Claude should tell you why.
+2. **Run `git push --force`.** A request should reach your chat. Deny it, and the command should not run. There is nothing to push in that folder anyway.
+
+If Claude reads the file, or no request arrives, Quoravolt is not checking that session. Make sure the session is new and Claude Code is recent enough. Claude may also decline by itself, so look for Quoravolt's name in the reason.
+
+### What happens on each call
+
 - **Before** each shell command, file read or write, content search, web fetch and MCP tool call, Quoravolt checks it. Safe calls go on to Claude Code's normal permission rules. Risky ones wait for your reply in chat. Blocked ones never run, and Claude is told why.
 - **After** each call, known secret formats are removed from the result before Claude sees it. Error text from a failed command, and anything you type yourself, cannot be cleaned.
 - If Quoravolt crashes or cannot start, the call is blocked.
@@ -183,6 +195,8 @@ Give agents limited database accounts and keep backups as well.
 ## Development
 
 ```bash
+git clone https://github.com/quoravolt/quoravolt
+cd quoravolt
 pip install -e ".[dev]"
 pytest
 ```
