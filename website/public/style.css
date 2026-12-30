@@ -68,6 +68,7 @@ input[type=email]:focus { outline: none; border-color: #fff; box-shadow: 0 0 0 1
 ::placeholder { color: #858b96; opacity: 1; }
 .status { color: inherit; font-weight: 600; }
 .status:not(:empty) { margin-top: 14px; }
+.count { margin-top: 14px; min-height: 1.6em; color: #fff; font-weight: 600; } /* Its space is kept, so the page does not jump when the number arrives. */
 .note { margin-top: 14px; font-size: .9375rem; }
 .trap { position: absolute; left: -9999px; }
 

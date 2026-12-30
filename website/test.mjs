@@ -11,12 +11,16 @@ const api = await import(`data:text/javascript;base64,${file("functions/api/wait
 const KEY = "sb_secret_test";
 function database() {
   const db = new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE waitlist (email TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, tools TEXT, fear TEXT, policy_version TEXT NOT NULL)");
+  db.exec("CREATE TABLE waitlist (email TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, tools TEXT, fear TEXT, policy_version TEXT NOT NULL, joined_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ')))");
   globalThis.fetch = async (address, { method, headers, body }) => {
     const url = new URL(address), row = body && JSON.parse(body);
     assert.equal(url.origin + url.pathname, "https://project.supabase.co/rest/v1/waitlist");
     if (headers.apikey !== KEY) return new Response("{}", { status: 401 });
-    if (method === "HEAD") return new Response(null, { status: 200 });
+    if (method === "HEAD") {
+      assert.equal(headers.Prefer, "count=exact");
+      const { n } = db.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE joined_at < ?").get(url.searchParams.get("joined_at").replace(/^lt\./, ""));
+      return new Response(null, { status: n > 1 ? 206 : 200, headers: { "Content-Range": n ? `0-0/${n}` : "*/0" } });
+    }
     if (method === "POST") {
       assert.equal(url.searchParams.get("on_conflict"), "email");
       assert.match(headers.Prefer, /resolution=ignore-duplicates/);
@@ -29,7 +33,7 @@ function database() {
     }
     return new Response(null, { status: method === "POST" ? 201 : 204 });
   };
-  return { DB: { SUPABASE_URL: "https://project.supabase.co/", SUPABASE_SECRET_KEY: KEY }, rows: () => db.prepare("SELECT email, tools, fear, policy_version FROM waitlist").all().map((row) => ({ ...row })) };
+  return { db, DB: { SUPABASE_URL: "https://project.supabase.co/", SUPABASE_SECRET_KEY: KEY }, rows: () => db.prepare("SELECT email, tools, fear, policy_version FROM waitlist").all().map((row) => ({ ...row })) };
 }
 
 async function send(env, method, body, type = "application/json") {
@@ -90,11 +94,13 @@ test("says so when saving fails", async () => {
   }
 });
 
-test("the daily check says only whether the database answers", async () => {
-  const { DB } = database();
-  await send(DB, "POST", { email: "a@b.com" });
+test("gives the number who joined before today, and says when the database does not answer", async () => {
+  const { DB, db } = database();
+  for (const email of ["a@b.com", "c@d.com", "e@f.com"]) await send(DB, "POST", { email });
   const check = async (env) => { const response = await api.onRequestGet({ env }); return [response.status, await response.json()]; };
-  assert.deepEqual(await check(DB), [200, { ok: true }]);
+  assert.deepEqual(await check(DB), [200, { ok: true, count: 0 }]);
+  db.exec("UPDATE waitlist SET joined_at = '2026-01-01T00:00:00Z' WHERE email != 'e@f.com'");
+  assert.deepEqual(await check(DB), [200, { ok: true, count: 2 }]);
   assert.deepEqual(await check({}), [503, { ok: false }]);
   assert.deepEqual(await check({ ...DB, SUPABASE_SECRET_KEY: "wrong" }), [503, { ok: false }]);
 });

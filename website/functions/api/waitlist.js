@@ -1,6 +1,6 @@
 // POST /api/waitlist   {email, website, policy} joins and returns a token.
 // PUT  /api/waitlist   {token, tools, fear}     adds the optional answers, once.
-// GET  /api/waitlist   says whether the database answers. A daily check calls it, so the free project is not paused.
+// GET  /api/waitlist   returns how many people joined before today, for the home page. A daily check also calls it, so the free project is not paused.
 // Saves to the waitlist table in Supabase, set up with schema.sql.
 // Needs SUPABASE_URL and SUPABASE_SECRET_KEY. The key opens the whole database, so it stays here on the server.
 
@@ -30,18 +30,25 @@ async function supabase(env, method, query, row, prefer) {
   if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`; // Only the older service_role keys need this.
   const response = await fetch(`${env.SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/waitlist?${query}`, { method, headers, body: JSON.stringify(row), signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error(`Supabase answered ${response.status}`); // Its reply can repeat the email, so it is not logged.
+  return response;
 }
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 
 export async function onRequestGet({ env }) {
+  let count;
   try {
-    await supabase(env, "HEAD", "select=joined_at&limit=1", undefined, "return=minimal"); // HEAD: the database runs the query but sends no rows back.
+    // Today's signups are left out, so nobody can test an email by joining with it and watching the number.
+    const today = new Date().toISOString().slice(0, 10);
+    const response = await supabase(env, "HEAD", `select=joined_at&joined_at=lt.${today}T00:00:00Z&limit=1`, undefined, "count=exact"); // HEAD: no rows come back, only their number.
+    const total = response.headers.get("Content-Range")?.match(/\/(\d+)$/); // Such as 0-0/42.
+    if (!total) throw new Error("Supabase sent no count");
+    count = Number(total[1]);
   } catch (error) {
     console.error("waitlist: database check failed", error?.message);
     return reply(503, { ok: false });
   }
-  return reply(200, { ok: true });
+  return reply(200, { ok: true, count });
 }
 
 export async function onRequestPost({ request, env }) {

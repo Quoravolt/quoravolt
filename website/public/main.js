@@ -174,6 +174,14 @@ for (const pre of document.querySelectorAll(".steps pre")) {
   button.addEventListener("click", async () => { try { await navigator.clipboard.writeText(pre.textContent); button.textContent = "Copied"; } catch { button.textContent = "Select it"; } setTimeout(() => { button.textContent = "Copy"; }, 1600); });
 }
 
+// How many people joined before today. The line stays empty if the number cannot be fetched.
+const counter = document.querySelector(".count");
+if (counter) {
+  fetch("/api/waitlist").then((response) => response.json()).then(({ count }) => {
+    if (count > 0) counter.textContent = count === 1 ? "1 person is on the waitlist" : `${count.toLocaleString("en")} people are on the waitlist`;
+  }).catch(() => {});
+}
+
 // The waitlist.
 const room = document.querySelector(".room");
 const policy = document.querySelector("meta[name=policy-version]").content;
