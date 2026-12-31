@@ -190,7 +190,7 @@ Each call is checked first, and waits if it needs approval. If it is refused, th
 
 - **Tried by hand, with little everyday use so far:** the Claude Code hook, and Telegram approvals through your own bot or the shared one.
 - **Tried only with sample programs:** the MCP proxy and `@guard`.
-- **Not yet tried in a real workspace:** Slack. It has automated tests only.
+- **Tried once in a real workspace:** Slack. Connecting and approving worked. Refusing has automated tests only.
 
 ## Limits
 

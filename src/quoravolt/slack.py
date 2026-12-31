@@ -122,8 +122,9 @@ class Slack:
             self._sleep(pause)
 
     def _read(self, conversation: str, position: int) -> tuple[list[Message], int, bool]:
-        body = self.call("conversations.history", channel=conversation.rsplit(":", 1)[1], limit=100,
-                         oldest=f"{position // 10**6}.{position % 10**6:06d}")
+        # Slack refuses a start time of zero, so the first read leaves it out.
+        since = {"oldest": f"{position // 10**6}.{position % 10**6:06d}"} if position else {}
+        body = self.call("conversations.history", channel=conversation.rsplit(":", 1)[1], limit=100, **since)
         found, before = [], position
         for message in body.get("messages") or []:
             stamp = str(message.get("ts") or "")

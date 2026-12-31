@@ -64,8 +64,10 @@ class FakeSlack:
             return 200, {"ok": True}, {}
         assert method == "conversations.history"
         self.reads += 1
+        if "oldest" in form and float(form["oldest"]) <= 0:
+            return 200, {"ok": False, "error": "invalid_ts_oldest"}, {}  # As the real Slack does.
         with self.lock:
-            after = [m for m in self.chats[form["channel"]] if float(m["ts"]) > float(form["oldest"])]
+            after = [m for m in self.chats[form["channel"]] if float(m["ts"]) > float(form.get("oldest", 0))]
         limit = int(form["limit"])
         return 200, {"ok": True, "messages": after[::-1][:limit], "has_more": len(after) > limit}, {}
 
