@@ -54,6 +54,12 @@ RULES: dict[str, tuple[str, str]] = {
     "guard.error": (BLOCK, "Quoravolt hit an internal error, so the action was stopped"),
 }
 
+# Found beside a rule when this case is too risky to be covered by an earlier approval.
+ALWAYS_ASK = "always_ask"
+# What an approval also covers for a few minutes, unless marked ALWAYS_ASK. Every rule not named here asks each
+# time: secrets, lost git work, infrastructure, releases, uploads, amounts, limits, and commands we cannot read.
+COVERED = frozenset({"shell.delete", "sql.write", "web.unlisted", "tool.unknown"})
+
 DISPOSABLE = (
     "node_modules", "dist", "build", "out", "target", "coverage", "__pycache__", ".pytest_cache",
     ".mypy_cache", ".ruff_cache", ".next", ".nuxt", ".turbo", ".parcel-cache", ".cache", ".tox", "htmlcov",
@@ -87,8 +93,11 @@ class Rules:
     allow_domains: tuple[str, ...] = ALLOWED_DOMAINS
     secret_files: tuple[str, ...] = ()
     calls_per_minute: float | None = 50
+    window_minutes: float = 10  # How long one approval covers the session's routine actions.
 
     def outcome(self, rule: str) -> str:
+        if rule == ALWAYS_ASK:
+            return ALLOW  # A mark, not a rule: it never changes the outcome.
         default = RULES[rule][0]
         if rule.startswith("guard.") or rule == "limit.paused":
             return default
@@ -139,7 +148,7 @@ def parse_rules(text: str) -> Rules:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise RulesError(f"Not valid TOML: {error}") from None
-    if extra := set(data) - {"outcomes", "sql", "shell", "web", "files", "limits", "tool"}:
+    if extra := set(data) - {"outcomes", "sql", "shell", "web", "files", "limits", "approvals", "tool"}:
         raise RulesError(f"Unknown section: {', '.join(sorted(extra))}")
 
     outcomes = data.get("outcomes", {})
@@ -180,12 +189,16 @@ def parse_rules(text: str) -> Rules:
     if any("*" in d.removeprefix("*.") or "/" in d or not d.removeprefix("*.") for d in domains):
         raise RulesError('Write domains like "example.com" or "*.example.com"')
     limits = _table(data, "limits", {"calls_per_minute"})
+    window = _number({"window_minutes": 10, **_table(data, "approvals", {"window_minutes"})}, "window_minutes")
+    if window > 60:
+        raise RulesError("window_minutes must be 60 or less")
     return Rules(
         outcomes=dict(outcomes), tools=tuple(tools), sql_dialect=dialect,
         disposable=frozenset(DISPOSABLE) | set(_strings(_table(data, "shell", {"disposable"}), "disposable")),
         allow_domains=ALLOWED_DOMAINS + tuple(d.lower() for d in domains),
         # Zero turns the limit off.
         calls_per_minute=_number({"calls_per_minute": 50, **limits}, "calls_per_minute") or None,
+        window_minutes=window,
         secret_files=tuple(p.lower() for p in _strings(_table(data, "files", {"secret"}), "secret")),
     )
 

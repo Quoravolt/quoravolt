@@ -64,6 +64,8 @@ def before(event: dict, gate: Gate) -> dict | None:
     found = actions(event["tool_name"], event["tool_input"], event.get("cwd") or "")
     action = max(found, key=lambda a: SEVERITY[decide(a, gate.rules).outcome])
     review = gate.review(action, session=event["session_id"], key=event["tool_use_id"])
+    if review.covered:
+        return _answer("allow", "Covered by a recent approval in chat through Quoravolt.")
     if review.outcome == ALLOW:
         return None
     if gate.permit(review, action):

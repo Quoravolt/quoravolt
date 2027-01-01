@@ -18,7 +18,7 @@ Quoravolt is an early project looked after by one person, so there is no guarant
 ## What counts
 
 - A risky action that is allowed because it is spelled in an unusual way
-- An approval that works for the wrong person, a different action, or more than once
+- An approval that works for the wrong person, runs the action shown more than once, or covers another session or a high-risk action
 - An action that runs after a refusal, a timeout or a crash
 - A way to answer someone else's request, or send messages as the bot, through the shared bot's [server](relay)
 - A secret in a known format that is not removed where the README says it is

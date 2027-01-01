@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import itertools
 import posixpath
 import re
 
 from .places import clean_path, inspect_url, is_guard_path, is_secret_file, mentions_guard
-from .rules import Rules
+from .rules import ALWAYS_ASK, Rules
 from .shell_parser import Command, ParseError, Word, parse_shell
 from .sql import inspect_sql, looks_like_sql
 
@@ -82,12 +83,22 @@ def is_catastrophic(target: str) -> bool:
     return len(parts) == 1 and parts[0] in SYSTEM_ROOTS or len(parts) == 2 and parts[0] in ("home", "users")
 
 
+UPLOADS = re.compile(r"(?!-(?:OutFile|Method|TimeoutSec)\b)-[a-zA-Z]*[dFT]|--(?:data|form|json|upload|post|body)|(?i:-(?:body|infile|form))")
+
+
+def _place(path: str) -> str:
+    """clean_path, with C:/x, /c/x, /mnt/c/x and /cygdrive/c/x spelled the same."""
+    return re.sub(r"^/(?:mnt/|cygdrive/)?([a-z])(?=/|$)", r"\1:", clean_path(path))
+
+
 class Inspector:
-    def __init__(self, rules: Rules, powershell: bool, depth: int = 0, folder: str = ""):
+    def __init__(self, rules: Rules, powershell: bool, depth: int = 0, folder: str = "", root: str = ""):
         self.rules, self.ps, self.depth = rules, powershell, depth
         self.found: set[str] = set()
         self.moved = False  # A `cd` elsewhere makes relative paths unreliable.
         self.folder = folder  # Where the command runs, as far as we can follow `cd`.
+        self.root = root  # The project folder, where the whole command started.
+        self.lost = bool(root) and is_catastrophic(root)  # Can we no longer tell that a relative path is in the project?
         self.downloaded: set[str] = set()  # Words from download commands, to spot "save it, then run it".
 
     def text(self, text: str, powershell: bool | None = None) -> None:
@@ -95,7 +106,8 @@ class Inspector:
         if self.depth >= 5:
             self.found.add("shell.opaque")
             return
-        self.found |= inspect_shell(text, self.rules, self.ps if powershell is None else powershell, self.depth + 1, self.folder)
+        found = inspect_shell(text, self.rules, self.ps if powershell is None else powershell, self.depth + 1, self.folder, self.root)
+        self.found |= found | ({ALWAYS_ASK} if self.lost and "shell.delete" in found else set())
 
     def nested(self, word: Word, powershell: bool = False) -> None:
         if word.dynamic:
@@ -184,7 +196,9 @@ class Inspector:
             joined = Word(" ".join(a.text for a in args if not a.text.lower().startswith("-c")),
                           any(a.dynamic for a in args) or not args, subs=[s for a in args for s in a.subs])
             self.nested(joined, self.ps)
+            self.lost = True  # It may have changed folder.
         elif name in ("source", "."):
+            self.lost = True
             if any(a.dynamic for a in args):
                 self.nested(Word("", True, subs=[s for a in args for s in a.subs]))
         elif name in ("cd", "pushd", "chdir", "set-location", "sl"):
@@ -192,11 +206,16 @@ class Inspector:
             target = args[-1].text if args else "~"
             relative = self.folder and not re.match(r"[/\\~$]|[A-Za-z]:", target)
             self.folder = f"{self.folder}/{target}" if relative else target
+            # A `cd` can fail or be undone, so one step outside the project, or upwards, is enough to lose our place.
+            if not self.root or any(a.dynamic for a in args) or ".." in target or target == "-" or not self.in_project(self.folder):
+                self.lost = True
         elif name in ("su", "runuser"):
+            self.lost = True
             for flag, value in zip(args, args[1:]):
                 if flag.text in ("-c", "--command"):
                     self.nested(value)
         elif name == "chroot":
+            self.lost = True
             self.words(self.after_options(args, "")[1:], command)
         elif name == "trap":
             if args:
@@ -205,11 +224,11 @@ class Inspector:
             for word in args:
                 self.text(word.text.partition("=")[2])
         elif name in ("truncate", "clear-content", "clc"):
-            self.found.add("shell.delete")
+            self.found |= {"shell.delete", ALWAYS_ASK}
         elif name == "rimraf":
             self.targets(options(args)[2], True)
         elif name in ("mv", "move", "move-item") and args and args[-1].text in ("/dev/null", "NUL"):
-            self.found.add("shell.delete")
+            self.found |= {"shell.delete", ALWAYS_ASK}
         elif re.sub(r"[\d.]+$", "", name) in CODE_FLAGS:
             self.code(re.sub(r"[\d.]+$", "", name), args, command)
         elif name in SQL_FLAGS:
@@ -223,6 +242,7 @@ class Inspector:
         elif name == "git":
             self.git(args)
         elif name == "ssh":
+            self.lost = True
             rest = self.after_options(args, "bcDEeFIiJLlmOopQRSWw")
             if len(rest) > 1:
                 self.nested(Word(" ".join(w.text for w in rest[1:]), any(w.dynamic for w in rest)))
@@ -230,7 +250,7 @@ class Inspector:
             if any(re.match(r"[^/\\:]{2,}:", a.text) and "://" not in a.text or a.text.startswith("rsync://") for a in args):
                 self.found.add("web.transfer")
             if name == "rsync" and any(a.text.startswith("--del") for a in args):
-                self.found.add("shell.delete")
+                self.found |= {"shell.delete", ALWAYS_ASK}
         elif name in TRANSFERS:
             self.found.add("web.transfer")
         elif name in ("nslookup", "dig", "host", "resolve-dnsname", "ping"):
@@ -281,6 +301,9 @@ class Inspector:
     def urls(self, name: str, args: list[Word]) -> None:
         network = name in DOWNLOADERS
         previous = ""
+        # Sending something out is riskier than fetching a page. Only matters for addresses that are not on the list.
+        if network and any(a.dynamic or UPLOADS.match(a.text) for a in args) or name == "git" and any(a.text == "push" for a in args):
+            self.found.add(ALWAYS_ASK)
         for word in args:
             text = word.text
             for url in re.findall(r"\b(?:https?|wss?|ftp)://[^\s\"'<>]+", text, re.I):
@@ -309,6 +332,8 @@ class Inspector:
 
     def wrapper(self, name: str, args: list[Word], command: Command) -> None:
         after_option = False
+        if name in ("sudo", "doas", "xargs", "parallel") or args and args[0].text.startswith("-"):
+            self.lost = True  # Another user, unseen arguments, or options that may choose another folder.
         for n, word in enumerate(args):
             text = word.text
             if text.startswith("-"):
@@ -412,7 +437,7 @@ class Inspector:
         if mentions_guard(source.text):
             self.found.add("guard.tamper")
         for url in re.findall(r"\bhttps?://[^\s\"'<>)]+", source.text):
-            self.found |= inspect_url(url, self.rules)
+            self.found |= inspect_url(url, self.rules) | {ALWAYS_ASK}  # Code can send as well as fetch.
         for literal in re.findall(r"\"([^\"\n]*)\"|'([^'\n]*)'", source.text):
             literal = literal[0] or literal[1]
             if is_secret_file(literal, self.rules):
@@ -461,6 +486,20 @@ class Inspector:
 
     # --- deleting things ----------------------------------------------------------------------------
 
+    def in_project(self, path: str) -> bool:
+        root = _place(self.root)
+        return bool(root) and (_place(path) + "/").startswith(root + "/")
+
+    def routine_delete(self, word: Word) -> bool:
+        """Is this plainly something ordinary inside the project folder?"""
+        text, path = word.text, _place(word.text)
+        if word.dynamic or re.search(r"[$%{,`]|\.\.", text) or text.startswith("~") or ".git" in path.split("/") \
+                or is_secret_file(text, self.rules, glob=word.glob):
+            return False
+        if re.match(r"/|[a-z]:", path):
+            return self.in_project(path) and path != _place(self.root)
+        return not self.lost
+
     def delete(self, name: str, args: list[Word]) -> None:
         short, long, targets = options(args)
         self.targets(targets, bool(short & {"r", "R"}) or any(f and "recursive".startswith(f) for f in long))
@@ -473,7 +512,7 @@ class Inspector:
 
     def targets(self, targets: list[Word], recursive: bool) -> None:
         if not targets:
-            self.found.add("shell.delete")
+            self.found |= {"shell.delete", ALWAYS_ASK}
         for word in targets:
             path = clean_path(word.text)
             if recursive and (is_catastrophic(word.text) or word.glob and "{" in word.text and re.search(r"[{,](?:/|~|\*)\s*[,}]", word.text)):
@@ -483,11 +522,20 @@ class Inspector:
             if outside or word.glob or recursive and not disposable:
                 if not path.startswith("/tmp/"):
                     self.found.add("shell.delete")
+                    if not self.routine_delete(word):
+                        self.found.add(ALWAYS_ASK)
 
     def find(self, args: list[Word], command: Command) -> None:
         for n, word in enumerate(args):
             if word.text == "-delete":
                 self.found.add("shell.delete")
+                starts = list(itertools.takewhile(lambda a: not a.text.startswith("-"), args))
+                # Its filters could still pick up .env files or the git history.
+                inverted = any(a.text in ("-not", "!", "-o", "-or", ",") for a in args)
+                if not starts or inverted or not all(self.routine_delete(a) for a in starts) or not any(
+                        a.text in ("-name", "-iname") and not is_secret_file(b.text, self.rules, glob=True) and b.text.strip("*?.")
+                        for a, b in zip(args, args[1:])):
+                    self.found.add(ALWAYS_ASK)
                 if not any(a.text in ("-name", "-iname", "-path", "-mtime", "-type", "-size", "-regex") for a in args) \
                         and any(is_catastrophic(a.text) for a in args[:1]):
                     self.found.add("shell.wipe")
@@ -562,6 +610,7 @@ class Inspector:
             self.found.add("shell.publish")
         if name in ("docker", "podman", "kubectl", "oc", "docker-compose") and re.search(r"\b(?:exec|run)\b", line):
             # The command after the container name: check from any program we know.
+            self.lost = True
             start = next(n for n, a in enumerate(args) if a.text in ("exec", "run"))
             for n in range(start + 1, len(args)):
                 known = base_name(args[n])
@@ -570,7 +619,8 @@ class Inspector:
                     break
 
 
-def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int = 0, folder: str = "") -> set[str]:
+def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int = 0, folder: str = "",
+                  root: str = "") -> set[str]:
     """Return the ids of every rule this command matches."""
     if len(text) > MAX_LENGTH or "\0" in text:
         return {"shell.unparsed"}
@@ -581,7 +631,7 @@ def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int 
         commands = parse_shell(text, powershell)
     except ParseError:
         return found | {"shell.unparsed"} | ({"guard.tamper"} if mentions_guard(text) else set())
-    inspector = Inspector(rules, powershell, depth, folder)
+    inspector = Inspector(rules, powershell, depth, folder, root or folder)
     for command in commands:
         inspector.command(command)
     names = {base_name(c.words[0]) for c in commands if c.words}

@@ -55,8 +55,11 @@ def request_text(request: Request, hint: str = "") -> str:
         half = MAX_LINES // 2
         lines = lines[:half] + [f"[... {len(lines) - 2 * half} lines not shown ...]"] + lines[-half:]
     minutes = max(1, round((request.expires_at - request.created_at) / 60))
+    window = f"{request.window_seconds / 60:g}"
+    covers = (f"\nAn ok also allows this session's routine actions for {window} minute{'s' * (window != '1')}. "
+              "Secrets and high-risk actions still ask or stay blocked.") if request.window_seconds > 0 else ""
     return (f"Approval needed: {request.code}\n\nWhy: {request.reason}\n\n" + "\n".join("| " + line for line in lines) +
-            f"\n\nReply ok {request.code} to run it once, or no {request.code} to stop it." + (f"\n{hint}" if hint else "") +
+            f"\n\nReply ok {request.code} to run it once, or no {request.code} to stop it." + covers + (f"\n{hint}" if hint else "") +
             f"\nNo reply in {minutes} minute{'s' * (minutes != 1)} means no.")
 
 

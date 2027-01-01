@@ -7,6 +7,8 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
+from .rules import ALWAYS_ASK
+
 # sqlglot logs a warning whenever it falls back; those cases become "ask" here.
 logging.getLogger("sqlglot").setLevel(logging.ERROR)
 
@@ -36,15 +38,17 @@ def _statement(statement: exp.Expression) -> set[str]:
     for node in statement.walk():
         if isinstance(node, exp.Drop):
             whole = str(node.args.get("kind") or "").upper() in {"TABLE", "DATABASE", "SCHEMA"}
-            found.add("sql.drop" if whole else "sql.write")
+            found |= {"sql.drop"} if whole else {"sql.write", ALWAYS_ASK}
         elif isinstance(node, exp.TruncateTable):
             found.add("sql.truncate")
         elif isinstance(node, exp.Delete):
-            found.add("sql.delete_all" if _matches_everything(node.args.get("where")) else "sql.write")
+            found |= {"sql.delete_all"} if _matches_everything(node.args.get("where")) else {"sql.write", ALWAYS_ASK}
         elif isinstance(node, exp.Update):
             found.add("sql.update_all" if _matches_everything(node.args.get("where")) else "sql.write")
         elif isinstance(node, WRITES):
             found.add("sql.write")
+            if not isinstance(node, exp.Insert):  # Changes the structure, or reads and writes files.
+                found.add(ALWAYS_ASK)
         elif isinstance(node, exp.Command):
             found.add("sql.unparsed")
     return found

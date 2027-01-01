@@ -64,6 +64,10 @@ CREATE INDEX IF NOT EXISTS usage_recent ON usage(limit_key, at);
 CREATE TABLE IF NOT EXISTS sent (request_id TEXT PRIMARY KEY, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS listeners (account TEXT PRIMARY KEY, owner TEXT, until REAL NOT NULL, position INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pauses (limit_key TEXT PRIMARY KEY, request_id TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS offers (request_id TEXT PRIMARY KEY, session TEXT NOT NULL, seconds REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS windows (
+    session TEXT PRIMARY KEY, approver TEXT NOT NULL, conversation TEXT NOT NULL, until REAL NOT NULL
+);
 """
 
 
@@ -82,6 +86,7 @@ class Request:
     status: str
     created_at: float
     expires_at: float
+    window_seconds: float = 0  # Saying yes also covers the session's routine actions for this long.
 
 
 @dataclass(frozen=True)
@@ -143,16 +148,19 @@ class Queue:
     # --- asking -----------------------------------------------------------------------------------
 
     def propose(self, action: Action, reason: str, *, key: str, approver: str, conversation: str,
-                seconds: float = REPLY_SECONDS, limit_key: str | None = None, amount: float | None = None) -> Request:
+                seconds: float = REPLY_SECONDS, limit_key: str | None = None, amount: float | None = None,
+                session: str = "", window: float = 0) -> Request:
         """Add an action for a person to approve.
 
         `key` names this one attempt, for example the tool call's own id. Asking
         again with the same key returns the same request, whatever its state.
+        With a `session` and a `window`, a yes also opens that session's window for that many seconds.
         """
         with self.transaction() as db:
-            return self._propose(db, action, reason, key, approver, conversation, seconds, limit_key, amount)
+            return self._propose(db, action, reason, key, approver, conversation, seconds, limit_key, amount, session, window)
 
-    def _propose(self, db, action, reason, key, approver, conversation, seconds, limit_key, amount) -> Request:
+    def _propose(self, db, action, reason, key, approver, conversation, seconds, limit_key, amount,
+                 session="", window=0) -> Request:
         if not (key and approver and conversation):
             raise QueueError("A request needs a key, an approver and a conversation")
         now, fingerprint = self.clock(), action_hash(action)
@@ -160,7 +168,7 @@ class Queue:
         if row := db.execute("SELECT * FROM requests WHERE request_key=?", (key,)).fetchone():
             if (row["action_hash"], row["approver"], row["conversation"]) != (fingerprint, approver, conversation):
                 raise QueueError("This key was already used for a different action")
-            return self._request(row)
+            return self._request(db, row)
         for _ in range(50):
             code = secrets.token_hex(2).upper()
             if not db.execute("SELECT 1 FROM requests WHERE code=? AND created_at>?", (code, now - CODE_REST_SECONDS)).fetchone():
@@ -172,6 +180,8 @@ class Queue:
             "INSERT INTO requests VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (request_id, key, code, fingerprint, summarize(action), reason, approver, conversation, PENDING,
              now, now + seconds, limit_key, amount))
+        if session:
+            db.execute("INSERT INTO offers VALUES (?,?,?)", (request_id, session, window))
         self._log(db, "asked", request_id, reason)
         return self._get(db, request_id)
 
@@ -197,7 +207,16 @@ class Queue:
             if not changed:
                 return Reply(True, f"{code} was already {self._word(row['status'])}. Nothing changed.", row["id"])
             self._log(db, APPROVED if approve else CANCELLED, row["id"], user)
+            if offer := db.execute("SELECT * FROM offers WHERE request_id=?", (row["id"],)).fetchone():
+                db.execute("DELETE FROM windows WHERE session=? OR until<=?", (offer["session"], now))  # A no closes it early.
+                if approve and offer["seconds"] > 0:
+                    db.execute("INSERT INTO windows VALUES (?,?,?,?)", (offer["session"], user, conversation, now + offer["seconds"]))
             return Reply(True, f"{code} approved." if approve else f"{code} cancelled. It will not run.", row["id"])
+
+    def _window_open(self, db, session: str, approver: str, conversation: str) -> bool:
+        """Did this person say yes to something in this session a few minutes ago?"""
+        return bool(db.execute("SELECT 1 FROM windows WHERE session=? AND approver=? AND conversation=? AND until>?",
+                               (session, approver, conversation, self.clock())).fetchone())
 
     @staticmethod
     def _word(status: str) -> str:
@@ -295,8 +314,10 @@ class Queue:
         row = db.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone()
         if row is None:
             raise QueueError("No such request")
-        return self._request(row)
+        return self._request(db, row)
 
     @staticmethod
-    def _request(row: sqlite3.Row) -> Request:
-        return Request(**{name: row[name] for name in Request.__dataclass_fields__})
+    def _request(db: sqlite3.Connection, row: sqlite3.Row) -> Request:
+        offer = db.execute("SELECT seconds FROM offers WHERE request_id=?", (row["id"],)).fetchone()
+        return Request(**{name: row[name] for name in Request.__dataclass_fields__ if name != "window_seconds"},
+                       window_seconds=offer["seconds"] if offer else 0)

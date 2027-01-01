@@ -116,7 +116,8 @@ class Relay:
     # --- approvals --------------------------------------------------------------------------------
 
     def ask(self, request: Request, seconds: float) -> None:
-        self._patiently("ask", {"code": request.code, "reason": request.reason[:1000], "summary": request.summary, "seconds": max(1, seconds)})
+        self._patiently("ask", {"code": request.code, "reason": request.reason[:1000], "summary": request.summary, "seconds": max(1, seconds),
+                                "window": request.window_seconds})
 
     def send(self, conversation: str, text: str) -> None:
         """Only the short sentences about a request's result are accepted by the server."""

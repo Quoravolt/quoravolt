@@ -203,6 +203,9 @@ class Relay:
         """Show a request with buttons. Asking again with the same code never makes a second request."""
         code, reason, summary = _text(body, "code", 4), _text(body, "reason", 1000), _text(body, "summary", 1700)
         seconds = max(1, _seconds(body, 3600))
+        window = body.get("window", 0)  # Older versions do not send it.
+        if isinstance(window, bool) or not isinstance(window, (int, float)) or not 0 <= window <= 3600:
+            raise Refused(400, "Bad window")
         if not re.fullmatch(r"[0-9A-F]{4}", code):
             raise Refused(400, "Bad code")
         with self.changed:
@@ -216,7 +219,7 @@ class Relay:
             if not known:  # Saved first, so even an instant tap finds it.
                 self.db.execute("INSERT INTO asks VALUES (?,?,?,NULL,?,NULL)", (ask, row["id"], code, now + seconds))
         # The layout is written here, not by the computer, so the bot cannot be made to say something else.
-        text = request_text(Request("", code, _visible(summary, "\n"), _visible(reason)[:300], "", "", PENDING, 0, seconds),
+        text = request_text(Request("", code, _visible(summary, "\n"), _visible(reason)[:300], "", "", PENDING, 0, seconds, window),
                             "You can also use the buttons.")
         buttons = [[{"text": "Approve", "callback_data": f"ok:{ask}"}, {"text": "Deny", "callback_data": f"no:{ask}"}]]
         try:

@@ -116,7 +116,10 @@ However you connect, the request itself, with known secret formats removed, pass
 
 How it behaves:
 
-- An approval works once, for exactly the action shown, and only from the chosen person in the chosen chat.
+- An approval runs the action shown once, and only counts from the chosen person in the chosen chat.
+- It also allows **routine** actions in the same session for the next 10 minutes, without asking again: deleting ordinary files inside the project folder, adding or updating database rows, opening sites that are not on your list, and tools with names like `create_page` or `update_issue`.
+- Everything else still asks each time, including anything near secrets, deleting outside the project, force pushes and lost git work, infrastructure, releases, uploads, deleting database rows or changing its structure, money, access, sending messages, hidden or unreadable commands, limits, and your own `[[tool]]` rules. Blocked actions stay blocked.
+- Replying no to any request in that session ends the 10 minutes early. To change the length, or turn it off with 0, set `window_minutes` under `[approvals]` in your rules.
 - No reply within 5 minutes means no. An approved action must start within a minute.
 - If a program crashes partway through an approved action, that action is never repeated by itself.
 - More than 50 actions in a minute, or an hourly total over your limit, pauses the agent and asks once.

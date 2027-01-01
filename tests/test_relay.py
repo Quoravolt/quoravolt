@@ -575,3 +575,16 @@ def test_commands(world, monkeypatch, capsys):
     assert cli.main(["test"]) == 0 and "would run now" in capsys.readouterr().out
     world.bot.on_ask = lambda message: world.bot.tap(message, 1)
     assert cli.main(["test"]) == 20 and "would not run" in capsys.readouterr().out
+
+
+def test_the_bot_says_what_an_ok_also_covers(world):
+    world.connect()
+    ask = {"code": "4F2A", "reason": "r", "summary": "bash: ls", "seconds": 60}
+    client = world.client()
+    client.call("ask", ask)  # An older version, which opens no window.
+    assert "routine actions" not in world.bot.texts()[-1]
+    client.call("ask", {**ask, "code": "4F2B", "window": 600})
+    assert "routine actions for 10 minutes" in world.bot.texts()[-1]
+    for bad in (-1, 1e9, "600", True):
+        with pytest.raises(ChannelError):
+            client.call("ask", {**ask, "code": "4F2C", "window": bad})

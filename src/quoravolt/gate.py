@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from .approvals import APPROVED, CANCELLED, EXPIRED, PENDING, REPLY_SECONDS, RUNNING, SUCCEEDED, UNCERTAIN, Queue, Request
+from .approvals import APPROVED, CANCELLED, EXPIRED, PENDING, REPLY_SECONDS, RUNNING, SUCCEEDED, UNCERTAIN, Queue, Request, summarize
 from .engine import Action, Decision, decide, tool_amount
 from .messenger import Messenger
 from .rules import ALLOW, ASK, BLOCK, RULES, Rules
@@ -27,6 +27,7 @@ PAUSE_SECONDS = 600  # After "no" or no answer, a tripped limit stays shut this 
 class Review:
     decision: Decision
     request: Request | None = None
+    covered: bool = False  # Allowed by an approval given a few minutes ago.
 
     @property
     def outcome(self) -> str:
@@ -87,12 +88,16 @@ class Gate:
                 rules = tuple(rule for _, rule in tripped)
                 decision = Decision(ASK, rules + asked.rules, ". ".join(
                     [RULES[rule][1] for rule in rules] + ([asked.reason] if asked.reason else [])))
+            elif decision.coverable and not known and self.rules.window_minutes \
+                    and self.queue._window_open(db, session, self.approver, self.conversation):
+                self.queue._log(db, "covered", None, f"{', '.join(decision.rules)}: {summarize(action)}")
+                return Review(Decision(ALLOW, decision.rules, "Covered by a recent approval"), covered=True)
             if decision.outcome == ALLOW and not known:
                 if amount_key and amount is not None:
                     db.execute("INSERT INTO usage VALUES (?,?,?)", (amount_key, now, amount))
                 return Review(decision)
             request = self.queue._propose(db, action, decision.reason, key, self.approver, self.conversation,
-                                          self.seconds, amount_key, amount)
+                                          self.seconds, amount_key, amount, session, self.rules.window_minutes * MINUTE)
             if not known:
                 db.executemany("INSERT INTO pauses VALUES (?,?,?)", [(limit, request.id, now) for limit, _ in tripped])
             return Review(Decision(ASK, decision.rules, request.reason), request)

@@ -22,6 +22,11 @@ secret = ["*.keystore"]
 # Pause and ask when one session goes faster than this. 0 turns it off.
 calls_per_minute = 50
 
+[approvals]
+# After you approve something, routine actions in that session run without asking for this long.
+# Secrets and high-risk actions always ask or stay blocked. 0 asks every time. The most is 60.
+window_minutes = 10
+
 # The first matching tool rule wins. Limits use the units your tool uses.
 [[tool]]
 match = "*refund*"
