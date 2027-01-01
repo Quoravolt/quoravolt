@@ -16,10 +16,11 @@ SECRET_NAMES = (
     "id_ed25519", ".netrc", "_netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials", ".htpasswd",
 )
 SECRET_PATHS = (".aws/credentials", ".docker/config.json", ".kube/config", ".config/gh/hosts.yml",
-                ".claude/.credentials.json", "proc/self/environ", ".quoravolt/config.json")
+                ".claude/.credentials.json", ".codex/auth.json", "proc/self/environ", ".quoravolt/config.json")
 TEMPLATE = re.compile(r"\.(example|sample|template|dist|defaults?)$")
 GUARD = re.compile(
-    r"(?:^|[/\s'\"=(,])(?:\.quoravolt(?=$|[/\s'\"),])|quoravolt\.toml\b|\.claude/(?:settings(?:\.local)?\.json|hooks)\b)"
+    r"(?:^|[/\s'\"=(,])(?:\.quoravolt(?=$|[/\s'\"),])|quoravolt\.toml\b|\.claude/(?:settings(?:\.local)?\.json|hooks)\b"
+    r"|(?:\.codex|etc/codex|openai/codex)/(?:hooks\.json|(?:[\w-]+\.)?config\.toml|requirements\.toml)\b)"
     r"|/site-packages/quoravolt(?=$|/)", re.I)
 
 

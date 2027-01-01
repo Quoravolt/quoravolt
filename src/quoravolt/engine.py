@@ -34,7 +34,8 @@ class Action:
     """What an agent wants to do.
 
     kind "bash", "powershell", "sql" and "web" use `text`, and a shell may give
-    its starting folder in args["cwd"]; "read" and "write"
+    its starting folder in args["cwd"], and args["agent"] "codex" if it can be
+    typed into after it starts; "read" and "write"
     use `text` as the path, with new content in args["content"]; "tool" uses
     `text` as the tool's name and `args` as its arguments.
     """
@@ -133,7 +134,11 @@ def _match(action: Action, rules: Rules) -> dict[str, str]:
     if action.kind == "tool":
         return _tool(action, rules)
     if action.kind in ("bash", "powershell"):
-        found = inspect_shell(action.text, rules, action.kind == "powershell", folder=str(action.args.get("cwd") or ""))
+        folder, codex = str(action.args.get("cwd") or ""), action.args.get("agent") == "codex"
+        found = inspect_shell(action.text, rules, action.kind == "powershell", folder=folder, typed=codex)
+        if codex and action.kind == "powershell":
+            # Codex may pick Bash on Windows without telling us, so also stop what Bash would read as dangerous.
+            found |= {r for r in inspect_shell(action.text, rules, folder=folder, typed=True) if rules.outcome(r) == BLOCK}
     elif action.kind == "sql":
         found = inspect_sql(action.text, rules.sql_dialect)
     elif action.kind == "web":

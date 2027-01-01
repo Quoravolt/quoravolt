@@ -9,7 +9,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from . import __version__, claude_code, mcp_proxy
+from . import __version__, claude_code, codex, mcp_proxy
 from .command import command as how_to_run
 from .engine import KINDS, Action, decide
 from .messenger import ChannelError
@@ -43,9 +43,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("test", help="send yourself a pretend approval request")
     for name, text in (("install", "check everything an agent does from now on"), ("uninstall", "stop checking an agent")):
         command = commands.add_parser(name, help=text)
-        command.add_argument("agent", choices=["claude-code"])
+        command.add_argument("agent", choices=["claude-code", "codex"])
         command.add_argument("--project", action="store_true", help="only in the current folder, not everywhere")
     commands.add_parser("hook", help="used by Claude Code: handles one event from stdin")
+    commands.add_parser("codex-hook", help="used by Codex: handles one event from stdin")
     proxy = commands.add_parser("mcp", help="run an MCP server with every tool call checked",
                                 usage="quoravolt mcp --name NAME -- COMMAND [ARGUMENTS ...]")
     proxy.add_argument("--name", required=True, help="your name for this server. Tools become mcp__NAME__tool in your rules")
@@ -69,12 +70,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if options.command == "hook":
         return claude_code.main()
+    if options.command == "codex-hook":
+        return codex.main()
     if options.command in ("init", "test", "install", "uninstall", "mcp"):
         try:
             if options.command == "mcp":
                 return mcp_proxy.run(open_gate(), options.name, options.server)
             if options.command in ("install", "uninstall"):
-                return install_command(options.command == "install", Path.cwd() if options.project else None)
+                return install_command(options.agent, options.command == "install", Path.cwd() if options.project else None)
             return init_command(options.channel, options.own_bot, options.relay) if options.command == "init" else test_command()
         except (SetupError, ChannelError, RulesError) as error:
             print(f"Error: {error}", file=sys.stderr)
@@ -139,8 +142,22 @@ def init_command(channel: str, own_bot: bool = False, relay: str | None = None) 
     return 0
 
 
-def install_command(add: bool, project: Path | None) -> int:
+def install_command(agent: str, add: bool, project: Path | None) -> int:
     where = f"in {project}" if project else "everywhere on this computer"
+    if agent == "codex":
+        if add:
+            path, version = codex.install(project)
+            print(f"Added Quoravolt to Codex {where}.\nChanged: {path}\n\n"
+                  "It is NOT on yet. Codex skips a new hook until you trust it:\n"
+                  "  1. Start a new Codex session in a terminal\n"
+                  "  2. Type /hooks, look at the Quoravolt entries and trust them\n"
+                  "Do this again if Codex says a hook changed.")
+            if version is None:
+                print("\nCould not find the codex command to check its version. Needs Codex 0.173.0 or newer.")
+            return 0
+        path, removed = codex.uninstall(project)
+        print(f"Quoravolt no longer checks Codex {where}.\nChanged: {path}" if removed else f"Nothing to remove from {path}")
+        return 0
     if add:
         path = claude_code.install(project)
         print(f"Quoravolt now checks Claude Code {where}.\nChanged: {path}\n"

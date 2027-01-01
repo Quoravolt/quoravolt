@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**A deterministic pre-execution firewall for Claude Code, MCP servers and Python agents.** It blocks destructive shell and SQL commands, keeps agents out of `.env` files, removes known secret formats from tool results, and holds risky actions until you approve them on Telegram or Slack with a one-time code.
+**A deterministic pre-execution firewall for Claude Code, Codex (early), MCP servers and Python agents.** It blocks destructive shell and SQL commands, keeps agents out of `.env` files, removes known secret formats from tool results, and holds risky actions until you approve them on Telegram or Slack with a one-time code.
 
 **[Join the Quoravolt Cloud waitlist](https://quoravolt.in)**
 
@@ -154,6 +154,32 @@ If Claude reads the file, or no request arrives, Quoravolt is not checking that 
 
 `quoravolt uninstall claude-code` (with `--project` if you used it) takes it out again. If you removed Python or Quoravolt first and Claude Code now blocks everything, delete the entries containing `quoravolt` from the settings file that `install` printed.
 
+## Codex (early)
+
+Needs Codex 0.173.0 or newer, and a chat connection from the section above.
+
+```bash
+quoravolt install codex            # everywhere on this computer
+quoravolt install codex --project  # only in the current folder
+```
+
+**Then turn it on inside Codex.** Codex skips a new hook until you trust it, and runs everything unchecked until then:
+
+1. Start a new Codex session in a terminal.
+2. Type `/hooks`, look at the Quoravolt entries and trust them.
+
+Do this again if Codex says the hook changed. To check that it works, make an empty folder outside any Git project, start Codex there and ask it to run `git push --force`. A request should reach your chat. Deny it, and the command should not run.
+
+What is checked: shell commands, file edits, images it opens and MCP tools, also in Codex's full-access mode. What is different from Claude Code:
+
+- **Programs that wait for typed commands are blocked**, such as plain `cmd`, `bash`, `python` or `psql`. Codex can type into them without the hook seeing it. Codex is told to run each command by itself instead. To change this, set `"shell.terminal"` under `[outcomes]` in your rules file.
+- Codex may still show its own approval prompt after you approve in chat.
+- When a result contains a known secret format, Codex gets a cleaned copy as a message instead of the normal result. Newer models may see that as an error, so the message says the action already ran.
+- Codex's built-in web search is not checked.
+- Each check adds roughly half a second before and after a call on Windows.
+
+`quoravolt uninstall codex` (with `--project` if you used it) takes it out again.
+
 ## Other agents through MCP
 
 Any MCP client that starts local (stdio) servers can use Quoravolt. Put it in front of the server's own command:
@@ -193,13 +219,15 @@ Each call is checked first, and waits if it needs approval. If it is refused, th
 
 - **Tried by hand, with little everyday use so far:** the Claude Code hook, and Telegram approvals through your own bot or the shared one.
 - **Tried only with sample programs:** the MCP proxy and `@guard`.
+- **Tried only with scripted tests:** the Codex hook. Codex 0.180.0 on Windows ran it correctly, but with a stand-in for the AI model and for the chat. Codex's trust screen, its desktop app, its subagents, macOS and Linux have not been tried.
 - **Tried briefly in one real workspace:** Slack. Connecting, approving and refusing worked.
 
 ## Limits
 
 Quoravolt is an extra layer, not a sandbox.
 
-- In Claude Code, only the kinds of calls listed above are checked.
+- In Claude Code and Codex, only the kinds of calls listed above are checked.
+- In Codex, a program Quoravolt does not recognise as waiting for typed commands could still be typed into, unchecked.
 - It judges the command it is shown. It cannot see what a script, `npm test` or a compiled program does once it starts.
 - An agent that can edit its own MCP settings can take the proxy out.
 - An agent with another way to reach your database or network can go around it.

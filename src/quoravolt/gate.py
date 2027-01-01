@@ -141,6 +141,8 @@ class Gate:
     def explain(self, review: Review) -> str:
         """Why an action did not run, in words meant for the agent."""
         advice = "Do not try another way to do the same thing. Tell the user."
+        if review.decision.rules == ("shell.terminal",):
+            return f"Quoravolt blocked this: {review.decision.reason} [shell.terminal]."  # Here another way is welcome.
         if review.outcome != ASK or review.request is None:
             return f"Quoravolt blocked this: {review.decision.reason} [{', '.join(review.decision.rules)}]. {advice}"
         why = "It was not approved"

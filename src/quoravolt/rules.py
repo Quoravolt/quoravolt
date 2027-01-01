@@ -37,6 +37,7 @@ RULES: dict[str, tuple[str, str]] = {
     "shell.inline_code": (ASK, "Inline code that deletes files or starts other programs"),
     "shell.opaque": (ASK, "Part of this command is hidden or only known when it runs"),
     "shell.unparsed": (ASK, "This command could not be fully understood"),
+    "shell.terminal": (BLOCK, "Opens a prompt where later commands would be typed unchecked. Run each command by itself instead"),
     "data.store_wipe": (BLOCK, "Erases a whole data store"),
     "data.store_write": (ASK, "Deletes records from a data store"),
     "files.secret": (BLOCK, "Touches a file that normally holds passwords or keys"),

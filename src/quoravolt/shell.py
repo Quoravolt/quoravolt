@@ -33,6 +33,12 @@ NAMES_ONLY = {"ls", "touch", "test", "[", "[[", "mkdir", "stat", "chmod", "test-
               "find", "fd", "unlink"}
 READERS = {"cat", "less", "more", "head", "tail", "ls", "grep", "rg", "stat", "get-content", "gc", "type", "diff", "wc",
            "test", "[", "test-path"} | QUIET
+# Programs that wait for typed commands: always, or only when started without arguments.
+PROMPTS = {"ipython", "bpython", "ptpython", "irb", "pry", "ghci", "gdb", "lldb", "vi", "vim", "nvim", "emacs", "ed", "screen",
+           "script", "expect", "enter-pssession", "etsn"}
+BARE_PROMPTS = {"lua", "julia", "r", "erl", "scala", "groovy", "jshell", "tmux"}
+STDIN_FILES = {"-", "/dev/stdin", "/dev/tty", "/dev/fd/0", "/proc/self/fd/0"}
+INFO = {"--version", "--help", "-version", "-?", "/?"}  # These print something and stop.
 SYSTEM_ROOTS = {"bin", "boot", "dev", "etc", "home", "lib", "lib64", "opt", "proc", "root", "sbin", "srv", "sys", "usr", "var",
                 "users", "applications", "library", "system", "volumes", "mnt", "windows", "program files",
                 "program files (x86)", "programdata"}
@@ -167,7 +173,7 @@ class Inspector:
             return
         first, args = words[0], words[1:]
         if self.ps and first.text.startswith("$"):
-            if re.match(r"\$\{?env:CLAUDE_CONFIG_DIR\b", first.text, re.I):
+            if re.match(r"\$\{?env:(?:CLAUDE_CONFIG_DIR|CODEX_HOME)\b", first.text, re.I):
                 self.found.add("guard.tamper")
             if args and args[0].text in ("=", "+="):
                 self.words(args[1:], command)
@@ -211,6 +217,8 @@ class Inspector:
                 self.lost = True
         elif name in ("su", "runuser"):
             self.lost = True
+            if not any(a.text in ("-c", "--command") for a in args):
+                self.found.add("shell.terminal")
             for flag, value in zip(args, args[1:]):
                 if flag.text in ("-c", "--command"):
                     self.nested(value)
@@ -246,6 +254,14 @@ class Inspector:
             rest = self.after_options(args, "bcDEeFIiJLlmOopQRSWw")
             if len(rest) > 1:
                 self.nested(Word(" ".join(w.text for w in rest[1:]), any(w.dynamic for w in rest)))
+            elif rest and not rest[0].text.startswith("git@") and "N" not in options(args)[0]:
+                self.prompt(command)
+        elif name == "wsl":
+            self.lost = True
+            if rest := self.after_options(args, "du"):
+                self.text(" ".join(w.text for w in rest), False)
+            elif not any(re.match(r"--\w", a.text) or a.text == "-l" for a in args):
+                self.prompt(command)
         elif name in ("scp", "rsync"):
             if any(re.match(r"[^/\\:]{2,}:", a.text) and "://" not in a.text or a.text.startswith("rsync://") for a in args):
                 self.found.add("web.transfer")
@@ -258,6 +274,23 @@ class Inspector:
                 self.found.add("web.transfer")
         else:
             self.tool(name, args)
+            self.known_prompt(name, args, command)
+
+    def prompt(self, command: Command) -> None:
+        """This program reads commands from whoever is typing, unless something else is fed to it."""
+        if not self.stdin(command)[1]:
+            self.found.add("shell.terminal")
+
+    def known_prompt(self, name: str, args: list[Word], command: Command) -> None:
+        words = [a.text.lower() for a in args]
+        if INFO & set(words):
+            return
+        if name in PROMPTS or name in BARE_PROMPTS and not args or name == "tmux" and words[0] in ("a", "attach", "attach-session") \
+                or name == "redis-cli" and not self.after_options(args, "hpanu") \
+                or name in ("mongosh", "mongo") and not any(w.startswith("--eval") or w.endswith(".js") for w in words) \
+                or name == "rails" and words[:1] in (["console"], ["c"], ["dbconsole"], ["db"]) or name == "flask" and "shell" in words \
+                or name in ("docker", "podman") and words[:1] == ["attach"]:
+            self.prompt(command)
 
     # --- files, addresses and Quoravolt's own settings -------------------------------------------
 
@@ -271,9 +304,10 @@ class Inspector:
         if name not in QUIET and any(re.search(r"(?:^|[/\\]|^-m)quoravolt(?:\.exe)?$", a) and b in ("init", "install", "uninstall")
                                      for a, b in zip(words, words[1:])):
             self.found.add("guard.tamper")
-        # Ways to start another Claude Code without the user's hooks.
+        # Ways to start another Claude Code or Codex without the user's hooks.
         if name == "claude" and any(re.match(r"--(?:bare|settings|setting-sources|safe-mode)\b", w) or "disableallhooks" in w for w in words) \
-                or any(re.match(r"CLAUDE_CONFIG_DIR\b", w.text, re.I) for w in command.words) and name not in QUIET | READERS:
+                or name == "codex" and any(re.match(r"--ignore-user-config\b|hooks(?:$|[.=])|--disable=\S*hooks|\S*features\.\w*hooks", w) for w in words) \
+                or any(re.match(r"(?:CLAUDE_CONFIG_DIR|CODEX_HOME)\b", w.text, re.I) for w in command.words) and name not in QUIET | READERS:
             self.found.add("guard.tamper")
         if any(re.search(r"/dev/(?:tcp|udp)/", a.text) for a in args) and name not in QUIET:
             self.found.add("shell.raw_socket")
@@ -332,6 +366,10 @@ class Inspector:
 
     def wrapper(self, name: str, args: list[Word], command: Command) -> None:
         after_option = False
+        if name in ("sudo", "doas") and (options(args[:1])[0] & {"i", "s"} or any(a.text in ("-i", "-s", "--login", "--shell") for a in args)):
+            self.found.add("shell.terminal")
+        if name in ("xargs", "parallel") and not any(a.text.startswith(":::") for a in args):
+            self.prompt(command)
         if name in ("sudo", "doas", "xargs", "parallel") or args and args[0].text.startswith("-"):
             self.lost = True  # Another user, unseen arguments, or options that may choose another folder.
         for n, word in enumerate(args):
@@ -364,7 +402,8 @@ class Inspector:
                 return
         if scripts := [a for a in args if a.subs]:
             self.nested(Word("", True, subs=[s for a in scripts for s in a.subs]))
-        files = [a for a in args if not a.text.startswith(("-", "+"))]
+        files = [a for before, a in zip([Word()] + args, args) if not a.text.startswith(("-", "+"))
+                 and a.text not in STDIN_FILES and before.text not in ("--rcfile", "--init-file")]
         if files and not any(re.fullmatch(r"-[a-z]*s[a-z]*", a.text) for a in args):
             if any(clean_path(f.text) in self.downloaded for f in files):
                 self.found.add("shell.remote_code")
@@ -379,8 +418,14 @@ class Inspector:
             self.nested(script)
         elif fed:
             self.found.add("shell.opaque")
+        elif not any(a.text in INFO for a in args):
+            self.found.add("shell.terminal")
 
     def windows_shell(self, name: str, args: list[Word], command: Command) -> None:
+        if any(a.text in INFO for a in args[:1]):
+            return
+        if any(re.match(r"/k" if name == "cmd" else r"-noe", a.text, re.I) for a in args):
+            self.found.add("shell.terminal")  # Stays open afterwards.
         for n, word in enumerate(args):
             flag, rest = word.text.lower(), args[n + 1:]
             joined = Word(" ".join(w.text for w in rest), any(w.dynamic for w in rest), subs=[s for w in rest for s in w.subs])
@@ -394,6 +439,8 @@ class Inspector:
                 except (IndexError, binascii.Error, UnicodeDecodeError):
                     self.found.add("shell.opaque")
                 return
+            elif len(flag) > 1 and ("-command".startswith(flag) or "-file".startswith(flag)) and joined.text == "-":
+                break  # Reads its commands from whoever is typing.
             elif len(flag) > 1 and "-command".startswith(flag):
                 self.nested(joined, True)
                 return
@@ -407,15 +454,26 @@ class Inspector:
             self.nested(script, True)
         elif fed:
             self.found.add("shell.opaque")
+        else:
+            self.found.add("shell.terminal")
 
     def code(self, name: str, args: list[Word], command: Command) -> None:
         source = None
+        words = [a.text for a in args]
+        if words[:1] == ["repl"] or name in ("python", "python3", "py", "node") and "-i" in words[:3]:
+            self.prompt(command)
         for n, word in enumerate(args):
             if word.text in ("--eval", "--print", "eval"):
                 source = args[n + 1] if n + 1 < len(args) else None
             elif CODE_FLAGS[name] and (match := re.fullmatch(rf"-[a-zA-Z]*?[{CODE_FLAGS[name]}](.*)", word.text, re.S)):
                 source = Word(match[1], word.dynamic) if match[1] else args[n + 1] if n + 1 < len(args) else None
+            elif word.text in STDIN_FILES:
+                break
             elif not word.text.startswith("-") or word.text == "-m":
+                following = args[n + 1].text.lower() if n + 1 < len(args) else ""
+                if re.search(r"(?:^|[/\\])(?:manage\.py|artisan|console)$", word.text) and following in ("shell", "shell_plus", "dbshell", "tinker") \
+                        or word.text == "-m" and following in ("pdb", "code", "asyncio", "ipython"):
+                    self.prompt(command)
                 return  # Runs a file or module.
             if source:
                 break
@@ -426,6 +484,8 @@ class Inspector:
                     self.found.add("shell.opaque")
                     if command.piped and any(base_name(w) in DOWNLOADERS for w in command.piped.words):
                         self.found.add("shell.remote_code")
+                elif not any(w in INFO or w in ("-V", "-VV", "-v", "-h", "--list", "-0", "-0p") for w in words):
+                    self.found.add("shell.terminal")
                 return
         self.inline(source)
 
@@ -447,6 +507,7 @@ class Inspector:
 
     def sql_client(self, name: str, args: list[Word], command: Command) -> None:
         letters, seen, positional = SQL_FLAGS[name], False, []
+        ends = name in ("invoke-sqlcmd", "bq") or any(a.text in INFO or a.text in ("-l", "--list", "-V") for a in args)
         n = 0
         while n < len(args):
             word, text = args[n], args[n].text
@@ -462,6 +523,7 @@ class Inspector:
                 seen = True
             elif re.match(r"-[tAXqab1]*f$|--file|-i$|-inputfile$", text, re.I) and name != "mysql":
                 self.found.add("shell.opaque")
+                ends = True
             elif not text.startswith("-"):
                 positional.append(word)
             n += 1
@@ -475,6 +537,8 @@ class Inspector:
                 self.statement(script)
             elif fed:
                 self.found.add("shell.opaque")
+            elif not ends:
+                self.found.add("shell.terminal")
 
     def statement(self, word: Word) -> None:
         text = word.text.strip()
@@ -620,8 +684,12 @@ class Inspector:
 
 
 def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int = 0, folder: str = "",
-                  root: str = "") -> set[str]:
-    """Return the ids of every rule this command matches."""
+                  root: str = "", typed: bool = False) -> set[str]:
+    """Return the ids of every rule this command matches.
+
+    `typed` means the agent can type into the command after it starts, which the
+    hook does not see. Elsewhere a waiting prompt just gets no input, so it is harmless.
+    """
     if len(text) > MAX_LENGTH or "\0" in text:
         return {"shell.unparsed"}
     found = {"shell.fork_bomb"} if FORK_BOMB.search(text) else set()
@@ -637,4 +705,5 @@ def inspect_shell(text: str, rules: Rules, powershell: bool = False, depth: int 
     names = {base_name(c.words[0]) for c in commands if c.words}
     if names & {"iex", "invoke-expression"} and (names & DOWNLOADERS or re.search(r"downloadstring", text, re.I)):
         found.add("shell.remote_code")
-    return found | inspector.found
+    found |= inspector.found
+    return found if typed or depth else found - {"shell.terminal"}

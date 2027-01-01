@@ -81,8 +81,9 @@ def after(event: dict) -> dict | None:
     return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": cleaned}}
 
 
-def run(read: Callable[[], str], say: Callable[[str], None], complain: Callable[[str], None], open_gate: Callable[[], Gate] | None = None) -> int:
-    """Handle one event. Returns the exit code."""
+def run(read: Callable[[], str], say: Callable[[str], None], complain: Callable[[str], None], open_gate: Callable[[], Gate] | None = None,
+        before: Callable[[dict, Gate], dict | None] = before, after: Callable[[dict], dict | None] = after) -> int:
+    """Handle one event. Returns the exit code. Codex sends the same events but wants other answers, so it passes its own."""
     try:
         event = json.loads(read())
         name = event["hook_event_name"]
@@ -107,12 +108,12 @@ def run(read: Callable[[], str], say: Callable[[str], None], complain: Callable[
     return BLOCKED
 
 
-def main() -> int:
+def main(**answers: Callable) -> int:
     """Handle the event on stdin."""
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    return run(sys.stdin.read, print, lambda text: print(text, file=sys.stderr))
+    return run(sys.stdin.read, print, lambda text: print(text, file=sys.stderr), **answers)
 
 
 # --- installing -----------------------------------------------------------------------------------
@@ -147,14 +148,14 @@ def _load(path: Path) -> dict:
     return settings
 
 
-def _without_ours(settings: dict) -> bool:
+def _without_ours(settings: dict, ours: Callable[[Any], bool] = _ours) -> bool:
     """Take our entries out, leaving everything else as it was. True if there were any."""
     removed = False
     hooks = settings.get("hooks", {})
     for event, groups in list(hooks.items()):
         kept = []
         for group in groups:
-            others = [h for h in group.get("hooks", []) if not _ours(h)]
+            others = [h for h in group.get("hooks", []) if not ours(h)]
             if len(others) != len(group.get("hooks", [])):
                 removed = True
                 if not others:
@@ -184,14 +185,14 @@ def _save(path: Path, settings: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def _try_out() -> None:
-    """Run the hook once as Claude Code will. A broken one would block every action."""
+def _try_out(command: list[str]) -> None:
+    """Run the hook once as the agent will. A broken one would block every action."""
     import subprocess  # Only needed here, and the hook should start fast.
 
     event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "echo hello"},
              "session_id": "install", "tool_use_id": secrets.token_hex(8), "cwd": str(Path.home())}
     try:
-        result = subprocess.run(_command(), input=json.dumps(event), capture_output=True, text=True, timeout=60)
+        result = subprocess.run(command, input=json.dumps(event), capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as error:
         raise setup.SetupError(f"The hook could not start ({type(error).__name__}). Nothing was changed") from None
     if result.returncode or result.stdout.strip():
@@ -204,7 +205,7 @@ def install(project: Path | None = None) -> Path:
     settings = _load(path)
     if settings.get("disableAllHooks"):
         raise setup.SetupError(f'{path} turns all hooks off ("disableAllHooks"). Remove that first. Nothing was changed')
-    _try_out()
+    _try_out(_command())
     _without_ours(settings)
     command, *args = _command()
     handler = {"type": "command", "command": command, "args": args, "timeout": TIMEOUT, "onFailure": "block"}
